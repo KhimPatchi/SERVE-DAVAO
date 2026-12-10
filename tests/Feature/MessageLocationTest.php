@@ -291,3 +291,61 @@ it('8. keeps existing text messages and file attachments working unchanged', fun
 
     expect(Message::count())->toBe(2);
 });
+
+it('9. persists and renders a manually entered location pin payload', function () {
+    Event::fake([MessageSent::class]);
+
+    [$sender, $recipient, $conversation] = createDirectConversation();
+
+    $response = $this->actingAs($sender)->postJson(route('messages.send', $conversation), [
+        'latitude' => 7.07314,
+        'longitude' => 125.60886,
+        'location_label' => 'Pinned location',
+    ]);
+
+    $response->assertOk()
+        ->assertJson([
+            'success' => true,
+            'message' => [
+                'message' => '📍 Shared location',
+                'latitude' => 7.0731,
+                'longitude' => 125.6089,
+                'location_label' => 'Pinned location',
+                'location_accuracy' => null,
+                'map_url' => 'https://www.google.com/maps?q=7.0731,125.6089',
+            ],
+        ]);
+
+    $this->assertDatabaseHas('messages', [
+        'conversation_id' => $conversation->id,
+        'user_id' => $sender->id,
+        'message' => '📍 Shared location',
+        'latitude' => 7.0731,
+        'longitude' => 125.6089,
+        'location_label' => 'Pinned location',
+        'location_accuracy' => null,
+    ]);
+
+    $page = $this->actingAs($recipient)->get(route('messages.show', $conversation));
+    $page->assertOk()
+        ->assertSee('7.0731', false)
+        ->assertSee('125.6089', false)
+        ->assertSee('Pinned location', false)
+        ->assertSee('Open in Maps', false);
+});
+
+it('10. renders the manual-entry fallback UI and diagnostics hooks in messages view', function () {
+    [$sender, , $conversation] = createDirectConversation();
+
+    $page = $this->actingAs($sender)->get(route('messages.show', $conversation));
+    $page->assertOk()
+        ->assertSee('Enter location manually', false)
+        ->assertSee('showManualLocation', false)
+        ->assertSee('manualLat', false)
+        ->assertSee('manualLng', false)
+        ->assertSee('manualLabel', false)
+        ->assertSee('Pinned location', false)
+        ->assertSee('submitManualLocation', false)
+        ->assertSee('offerManualFallback', false)
+        ->assertSee("console.warn('[Location]'", false);
+});

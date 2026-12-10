@@ -610,11 +610,70 @@
                 <div x-cloak x-show="locationError"
                      class="flex items-start gap-2.5 mb-3 p-3 bg-red-50 border border-red-200 rounded-xl text-red-700">
                     <i class="bi bi-exclamation-triangle-fill text-sm mt-0.5 shrink-0"></i>
-                    <p class="text-xs font-medium flex-1" x-text="locationError"></p>
-                    <button type="button" @click="locationError = null"
+                    <div class="flex-1 min-w-0">
+                        <p class="text-xs font-medium" x-text="locationError"></p>
+                        <button x-show="offerManualFallback"
+                                type="button"
+                                @click="openManualLocation()"
+                                class="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-red-200 hover:bg-red-100/60 text-red-700 text-[11px] font-semibold transition-colors">
+                            <i class="bi bi-pencil-square text-[11px]"></i>
+                            Enter location manually
+                        </button>
+                    </div>
+                    <button type="button" @click="locationError = null; offerManualFallback = false"
                             class="w-6 h-6 rounded-full hover:bg-red-100 text-red-500 flex items-center justify-center shrink-0">
                         <i class="bi bi-x text-sm font-bold"></i>
                     </button>
+                </div>
+
+                {{-- Manual location entry form --}}
+                <div x-cloak x-show="showManualLocation"
+                     class="mb-3 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                    <div class="flex items-center justify-between gap-2 mb-2">
+                        <p class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                            <i class="bi bi-geo-alt text-emerald-600"></i>
+                            Enter location manually
+                        </p>
+                        <button type="button" @click="cancelManualLocation()"
+                                class="w-6 h-6 rounded-full hover:bg-slate-200 text-slate-500 flex items-center justify-center shrink-0">
+                            <i class="bi bi-x text-sm font-bold"></i>
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div>
+                            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Latitude (-90 to 90)</label>
+                            <input type="number" step="any" x-model="manualLat"
+                                   @keydown.enter.prevent="submitManualLocation()"
+                                   placeholder="e.g. 7.1000"
+                                   class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-400">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Longitude (-180 to 180)</label>
+                            <input type="number" step="any" x-model="manualLng"
+                                   @keydown.enter.prevent="submitManualLocation()"
+                                   placeholder="e.g. 125.6000"
+                                   class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-400">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-semibold text-slate-600 mb-0.5">Label (optional)</label>
+                            <input type="text" maxlength="150" x-model="manualLabel"
+                                   @keydown.enter.prevent="submitManualLocation()"
+                                   placeholder="Pinned location"
+                                   class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-400">
+                        </div>
+                    </div>
+                    <p x-cloak x-show="manualLocationError" x-text="manualLocationError"
+                       class="text-[11px] font-medium text-red-600 mt-1.5"></p>
+                    <div class="flex items-center justify-end gap-2 mt-2.5">
+                        <button type="button" @click="cancelManualLocation()"
+                                class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-200/70 transition-colors">
+                            Cancel
+                        </button>
+                        <button type="button" @click="submitManualLocation()"
+                                class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors">
+                            Use coordinates
+                        </button>
+                    </div>
                 </div>
 
                 {{-- Location confirmation card before sending --}}
@@ -629,7 +688,9 @@
                         <p class="text-[11px] text-slate-600"
                            x-text="pendingLocation && pendingLocation.source === 'current'
                                ? 'Share my current location with this conversation'
-                               : 'Event venue location'"></p>
+                               : (pendingLocation && pendingLocation.source === 'manual'
+                                   ? 'Manual pinned location'
+                                   : 'Event venue location')"></p>
                         <p class="text-[10px] text-slate-500 mt-0.5"
                            x-text="pendingLocation
                                ? (Number(pendingLocation.latitude).toFixed(4) + ', ' + Number(pendingLocation.longitude).toFixed(4)
@@ -704,6 +765,16 @@
                                 <div class="min-w-0">
                                     <p class="text-xs font-semibold text-slate-800">Share event location</p>
                                     <p class="text-[10px] text-slate-500 truncate" x-text="eventLocation ? eventLocation.label : ''"></p>
+                                </div>
+                            </button>
+
+                            <button type="button"
+                                    @click="openManualLocation()"
+                                    class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-slate-50 transition-colors flex items-start gap-2.5 mt-0.5">
+                                <i class="bi bi-pencil-square text-slate-600 text-sm mt-0.5 shrink-0"></i>
+                                <div class="min-w-0">
+                                    <p class="text-xs font-semibold text-slate-800">Enter location manually</p>
+                                    <p class="text-[10px] text-slate-500 leading-snug">Type latitude and longitude coordinates</p>
                                 </div>
                             </button>
                         </div>
@@ -886,11 +957,17 @@ function chatApp() {
         attachmentSizeLabel: '',
 
         /* Location state */
-        showLocationMenu: false,
-        locatingLocation: false,
-        locationError:    null,
-        pendingLocation:  null,
-        eventLocation:    null,
+        showLocationMenu:    false,
+        locatingLocation:    false,
+        locationError:       null,
+        offerManualFallback: false,
+        showManualLocation:  false,
+        manualLat:           '',
+        manualLng:           '',
+        manualLabel:         'Pinned location',
+        manualLocationError: null,
+        pendingLocation:     null,
+        eventLocation:       null,
 
         /* Datepicker state */
         showDatePickerModal: false,
@@ -1309,15 +1386,20 @@ function chatApp() {
         /* ── Location handling ─────────────────────── */
         requestCurrentLocation() {
             this.showLocationMenu = false;
+            this.showManualLocation = false;
+            this.manualLocationError = null;
             this.locationError = null;
+            this.offerManualFallback = false;
 
             if (!navigator.geolocation) {
                 this.locationError = 'Geolocation is not supported by your browser.';
+                this.offerManualFallback = true;
                 return;
             }
 
             if (window.isSecureContext === false) {
                 this.locationError = 'Sharing your location requires a secure HTTPS connection.';
+                this.offerManualFallback = true;
                 return;
             }
 
@@ -1325,6 +1407,7 @@ function chatApp() {
 
             const onSuccess = (position) => {
                 this.locatingLocation = false;
+                this.offerManualFallback = false;
                 const lat = Number(position.coords.latitude.toFixed(4));
                 const lng = Number(position.coords.longitude.toFixed(4));
                 const acc = position.coords.accuracy !== null && position.coords.accuracy !== undefined
@@ -1342,6 +1425,8 @@ function chatApp() {
 
             const onError = (err) => {
                 this.locatingLocation = false;
+                this.offerManualFallback = true;
+                console.warn('[Location]', err.code, err.message);
                 if (err.code === 1) {
                     this.locationError = 'Location permission was denied. Enable location access in your browser settings to share your location.';
                 } else if (err.code === 2) {
@@ -1357,6 +1442,7 @@ function chatApp() {
                 onSuccess,
                 (err) => {
                     if (err.code === 2 || err.code === 3) {
+                        console.warn('[Location]', err.code, err.message);
                         navigator.geolocation.getCurrentPosition(
                             onSuccess,
                             onError,
@@ -1372,7 +1458,10 @@ function chatApp() {
 
         selectEventLocation() {
             this.showLocationMenu = false;
+            this.showManualLocation = false;
+            this.manualLocationError = null;
             this.locationError = null;
+            this.offerManualFallback = false;
             if (!this.eventLocation) return;
 
             this.pendingLocation = {
@@ -1384,9 +1473,64 @@ function chatApp() {
             };
         },
 
+        openManualLocation() {
+            this.showLocationMenu = false;
+            this.locationError = null;
+            this.offerManualFallback = false;
+            this.manualLocationError = null;
+            if (!this.manualLabel) {
+                this.manualLabel = 'Pinned location';
+            }
+            this.showManualLocation = true;
+        },
+
+        cancelManualLocation() {
+            this.showManualLocation = false;
+            this.manualLocationError = null;
+        },
+
+        submitManualLocation() {
+            this.manualLocationError = null;
+            const rawLat = String(this.manualLat ?? '').trim();
+            const rawLng = String(this.manualLng ?? '').trim();
+
+            if (rawLat === '' || rawLng === '') {
+                this.manualLocationError = 'Both latitude and longitude are required.';
+                return;
+            }
+
+            const lat = Number(rawLat);
+            const lng = Number(rawLng);
+
+            if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+                this.manualLocationError = 'Latitude must be a number between -90 and 90.';
+                return;
+            }
+
+            if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+                this.manualLocationError = 'Longitude must be a number between -180 and 180.';
+                return;
+            }
+
+            const label = String(this.manualLabel ?? '').trim().slice(0, 150);
+
+            this.pendingLocation = {
+                latitude: Number(lat.toFixed(4)),
+                longitude: Number(lng.toFixed(4)),
+                location_label: label || 'Pinned location',
+                location_accuracy: null,
+                source: 'manual',
+            };
+            this.showManualLocation = false;
+            this.showLocationMenu = false;
+            this.locationError = null;
+            this.offerManualFallback = false;
+        },
+
         clearLocation() {
             this.pendingLocation = null;
             this.locationError = null;
+            this.offerManualFallback = false;
         },
 
         /* ── Textarea auto-grow ────────────────────── */
@@ -1420,6 +1564,7 @@ function chatApp() {
             this.draft   = '';
             this.sending = true;
             this.locationError = null;
+            this.offerManualFallback = false;
 
             /* Reset textarea height */
             if (this.$refs.ta) {
@@ -1501,10 +1646,12 @@ function chatApp() {
                 if (data.success) {
                     this.messages = this.messages.filter(m => m.id !== msg.id);
                 } else {
+                    this.offerManualFallback = false;
                     this.locationError = data.error || 'Failed to delete message.';
                 }
             } catch (err) {
                 console.error('[Chat] Delete error:', err);
+                this.offerManualFallback = false;
                 this.locationError = 'Failed to delete message.';
             }
         },
