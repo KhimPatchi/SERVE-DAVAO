@@ -819,10 +819,10 @@
                     console.log('Antigravity: Initializing real-time engine...');
                     EchoInstance = new Constructor({
                         broadcaster: 'reverb',
-                        key: '{{ config('reverb.apps.0.key', env('REVERB_APP_KEY')) }}',
-                        wsHost: window.location.hostname,
-                        wsPort: {{ env('REVERB_PORT', 8080) }},
-                        wssPort: {{ env('REVERB_PORT', 8080) }},
+                        key: @json(config('reverb.apps.apps.0.key')),
+                        wsHost: @json(config('reverb.apps.apps.0.options.host')) || window.location.hostname,
+                        wsPort: {{ (int) (config('reverb.servers.reverb.port', 8080) ?: 8080) }},
+                        wssPort: 443,
                         forceTLS: window.location.protocol === 'https:',
                         disableStats: true,
                         enabledTransports: ['ws', 'wss'],
