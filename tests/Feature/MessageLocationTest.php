@@ -219,7 +219,7 @@ it('7. supports mobile HTTPS and event conversation shortcut', function () {
     $page = $this->actingAs($organizer)->get($httpsUrl);
 
     $page->assertOk()
-        ->assertSee("forceTLS: window.location.protocol === 'https:'", false)
+        ->assertDontSee('new Constructor(', false)
         ->assertSee('window.isSecureContext === false', false)
         ->assertSee('Share event location', false)
         ->assertSee('Times Beach, Davao City', false)

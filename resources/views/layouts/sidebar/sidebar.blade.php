@@ -748,10 +748,6 @@
 
   <!-- Real-time Notification Script -->
   @auth
-  <!-- Echo/Pusher Fallback -->
-  <script src="https://js.pusher.com/8.0/pusher.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/laravel-echo@1.16.1/dist/echo.iife.js"></script>
-
   <script>
     document.addEventListener('DOMContentLoaded', function() {
         // ... (toast function remains same) ...
@@ -791,49 +787,21 @@
 
         const userId = {{ auth()->id() }};
         let echoRetryCount = 0;
-        const maxEchoRetries = 5;
+        const maxEchoRetries = 6;
 
         const initEchoGlobal = () => {
-            // Guard: stop after max retries to avoid infinite spam
-            if (echoRetryCount >= maxEchoRetries) {
-                console.warn('Antigravity: Real-time engine unavailable (Reverb not running). Notifications disabled.');
-                return;
-            }
+            const EchoInstance = window.Echo;
 
-            // Guard: Pusher must be loaded first
-            if (typeof Pusher === 'undefined') {
+            if (!EchoInstance || typeof EchoInstance.private !== 'function') {
                 echoRetryCount++;
-                setTimeout(initEchoGlobal, 1000);
-                return;
-            }
-
-            // Priority: existing Echo instance
-            let EchoInstance = window.Echo;
-
-            // Check if window.Echo is the constructor or the instance
-            const isInstance = EchoInstance && typeof EchoInstance.private === 'function';
-            const Constructor = window.Echo || window.LaravelEcho;
-
-            if (!isInstance && Constructor) {
-                try {
-                    console.log('Antigravity: Initializing real-time engine...');
-                    EchoInstance = new Constructor({
-                        broadcaster: 'reverb',
-                        key: @json(config('reverb.apps.apps.0.key')),
-                        wsHost: @json(config('reverb.apps.apps.0.options.host')) || window.location.hostname,
-                        wsPort: {{ (int) (config('reverb.servers.reverb.port', 8080) ?: 8080) }},
-                        wssPort: 443,
-                        forceTLS: window.location.protocol === 'https:',
-                        disableStats: true,
-                        enabledTransports: ['ws', 'wss'],
-                    });
-                    window.Echo = EchoInstance;
-                } catch (e) {
-                    console.warn('Antigravity: Echo initialization failed', e.message);
-                    echoRetryCount++;
-                    setTimeout(initEchoGlobal, 1000);
+                if (echoRetryCount > maxEchoRetries) {
+                    console.warn('[Reverb] Sidebar notifications disabled: window.Echo instance not initialized.');
                     return;
                 }
+                const delayMs = Math.min(16000, 500 * Math.pow(2, echoRetryCount - 1));
+                console.warn(`[Reverb] Waiting for Echo (${echoRetryCount}/${maxEchoRetries}); next check in ${delayMs}ms`);
+                setTimeout(initEchoGlobal, delayMs);
+                return;
             }
 
             if (EchoInstance && typeof EchoInstance.private === 'function') {
@@ -900,10 +868,6 @@
                         window.onlineUsers = window.onlineUsers.filter(id => id !== parseInt(user.id));
                         window.dispatchEvent(new CustomEvent('online-users-updated', { detail: window.onlineUsers }));
                     });
-            } else {
-                echoRetryCount++;
-                console.warn('Antigravity: Echo not ready. Retrying (' + echoRetryCount + '/' + maxEchoRetries + ')...');
-                setTimeout(initEchoGlobal, 1000);
             }
         };
 

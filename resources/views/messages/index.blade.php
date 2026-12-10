@@ -1,9 +1,6 @@
 @extends('layouts.sidebar.sidebar')
 
 @section('content')
-{{-- Real-time fallback: Echo 1.16+ for Reverb --}}
-<script src="https://js.pusher.com/8.0/pusher.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/laravel-echo@1.16.1/dist/echo.iife.js"></script>
 
 <style>
 /* ── Avatar images — never resize their container ── */
@@ -1261,12 +1258,32 @@ function chatApp() {
             const echo = window.Echo;
             if (!echo || typeof echo.private !== 'function') {
                 this._echoTries = (this._echoTries || 0) + 1;
-                if (this._echoTries % 5 === 1) console.log('[Chat] Waiting for Echo…');
-                setTimeout(() => this.connectEcho(), 1000);
+                if (this._echoTries > 8) {
+                    this.connectionStatus = 'offline';
+                    console.warn('[Chat] Echo instance unavailable after 8 checks.');
+                    return;
+                }
+                const delayMs = Math.min(8000, 500 * Math.pow(2, this._echoTries - 1));
+                console.warn(`[Chat] Waiting for Echo (${this._echoTries}/8); retry in ${delayMs}ms`);
+                setTimeout(() => this.connectEcho(), delayMs);
                 return;
             }
-            this._echoTries      = 0;
-            this.connectionStatus = 'connected';
+            this._echoTries = 0;
+
+            const conn = echo.connector?.pusher?.connection;
+            if (conn) {
+                this.connectionStatus = conn.state === 'connected' ? 'connected' : 'connecting';
+                if (!this._echoStateBound) {
+                    this._echoStateBound = true;
+                    conn.bind('state_change', ({ current }) => {
+                        this.connectionStatus = current === 'connected'
+                            ? 'connected'
+                            : (current === 'connecting' || current === 'initialized' ? 'connecting' : 'offline');
+                    });
+                }
+            } else {
+                this.connectionStatus = 'connected';
+            }
 
             /* Active conversation channel */
             if (this.conversationId) {
