@@ -256,6 +256,19 @@
       box-sizing: border-box;
     }
 
+        .vp-container2 {
+      width: 100%;
+      max-width: 1200px;
+      margin-inline: auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      padding-inline: clamp(1rem, 2vw, 1rem);
+      padding-block: 1rem;
+      box-sizing: border-box;
+    }
+
     /* TYPOGRAPHY & BADGES */
     .section-badge {
       display: inline-flex;
@@ -536,26 +549,45 @@
       line-height: 1.6;
     }
 
-    /* CONTACT SECTION (NATURAL RESPONSIVE HEIGHT) */
+    /* CONTACT SECTION */
     .contact-section {
       background: #f0fdf4;
-      padding-bottom: 1.5rem;
+      padding-top: calc(var(--nav-h) + 0.75rem);
+      padding-bottom: 0.75rem;
+      align-items: stretch;
     }
+    .contact-section .section-badge { margin-bottom: 0.4rem; }
+    .contact-section .section-title {
+      font-size: clamp(2rem, 4.5vw, 3.5rem);
+      margin-bottom: 0.35rem;
+      line-height: 1.1;
+    }
+    .contact-section .section-title span {
+      background: linear-gradient(135deg, #059669, #34d399);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .contact-section .section-desc  { margin-bottom: 0; }
     .contact-layout {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      grid-template-columns: 1fr 1fr;
       gap: 1.5rem;
       width: 100%;
       max-width: 1150px;
+      align-items: stretch;
+    }
+    @media (max-width: 860px) {
+      .contact-layout { grid-template-columns: 1fr; }
     }
     .contact-info-box {
       background: #ffffff;
-      border-radius: 20px;
-      padding: 1.5rem;
+      border-radius: 16px;
+      padding: 0.85rem 1rem;
       border: 1px solid #d1fae5;
       display: flex;
       flex-direction: column;
-      gap: 1rem;
+      gap: 0.6rem;
       box-shadow: 0 4px 20px rgba(0,0,0,0.03);
     }
     .ci-row { display: flex; align-items: center; gap: 0.85rem; }
@@ -578,12 +610,27 @@
     #faq-chatbot {
       display: flex;
       flex-direction: column;
-      height: 340px;
-      border-radius: 20px;
+      height: 280px;        /* fixed — never changes */
+      flex-shrink: 0;
+      border-radius: 16px;
       overflow: hidden;
       box-shadow: 0 8px 30px rgba(5,150,105,0.12);
       background: #ffffff;
       border: 1px solid #d1fae5;
+    }
+    /* Permanent chip slot — always in layout, prevents height jump */
+    #faq-chips-area {
+      flex-shrink: 0;
+      min-height: 38px;
+      max-height: 76px;     /* max 2 rows of chips */
+      display: flex;
+      flex-wrap: wrap;
+      align-content: flex-start;
+      gap: 0.3rem;
+      padding: 0.35rem 0.75rem;
+      background: #f0fdf4;
+      border-top: 1px solid #d1fae5;
+      overflow: hidden;
     }
     #faq-chatbot-header {
       background: linear-gradient(135deg, #059669 0%, #047857 100%);
@@ -608,7 +655,8 @@
     #faq-chatbot-header .bot-info p { color: rgba(255,255,255,0.8); font-size: 0.7rem; }
     #faq-messages {
       flex: 1;
-      overflow-y: auto;
+      overflow-y: auto;     /* scrolls inside the fixed-height box */
+      min-height: 0;        /* prevents flex blowout */
       padding: 0.75rem;
       display: flex;
       flex-direction: column;
@@ -651,25 +699,43 @@
       width: 30px; height: 30px; background: var(--primary); border: none; border-radius: 50%;
       color: #fff; font-size: 0.8rem; cursor: pointer; display: flex; align-items: center; justify-content: center;
     }
+    .faq-chip {
+      background: #ffffff;
+      border: 1.5px solid #a7f3d0;
+      color: var(--primary);
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 0.25rem 0.65rem;
+      border-radius: 99px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .faq-chip:hover {
+      background: var(--primary);
+      color: #ffffff;
+      border-color: var(--primary);
+    }
 
     /* FORM CARD */
     .contact-form-card {
       background: #ffffff;
-      border-radius: 20px;
-      padding: 1.5rem;
+      border-radius: 16px;
+      padding: 1rem 1.25rem;
       border: 1px solid #d1fae5;
       display: flex;
       flex-direction: column;
       box-shadow: 0 4px 20px rgba(0,0,0,0.03);
     }
-    .cf-group { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.65rem; }
-    .cf-label { font-size: 0.78rem; font-weight: 700; color: #374151; }
+    .cf-group { display: flex; flex-direction: column; gap: 0.2rem; margin-bottom: 0.4rem; }
+    .cf-label { font-size: 0.74rem; font-weight: 700; color: #374151; }
     .cf-input {
       width: 100%;
-      padding: 0.6rem 0.85rem;
-      font-size: 0.85rem;
+      padding: 0.42rem 0.75rem;
+      font-size: 0.82rem;
       border: 1.5px solid #d1fae5;
-      border-radius: 10px;
+      border-radius: 8px;
       outline: none;
       background: #f0fdf4;
       color: #111827;
@@ -681,16 +747,16 @@
       background: var(--primary);
       color: #ffffff;
       font-weight: 700;
-      font-size: 0.9rem;
-      padding: 0.75rem;
-      border-radius: 10px;
+      font-size: 0.85rem;
+      padding: 0.55rem;
+      border-radius: 8px;
       border: none;
       cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: center;
       gap: 0.5rem;
-      margin-top: 0.75rem;
+      margin-top: 0.4rem;
       transition: all 0.2s;
     }
     .btn-submit:hover { background: var(--primary-dark); transform: translateY(-1px); }
@@ -698,16 +764,16 @@
     /* FOOTER BAR */
     .site-footer-bar {
       width: 100%;
-      margin-top: 2.5rem;
-      padding-top: 1rem;
+      margin-top: 0.75rem;
+      padding-top: 0.6rem;
       border-top: 1px solid rgba(5, 150, 105, 0.15);
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 0.5rem;
+      gap: 0.4rem;
       color: #6b7280;
-      font-size: 0.8rem;
+      font-size: 0.75rem;
     }
 
     /* DOT NAV */
@@ -878,10 +944,12 @@
         <p>Monitor your volunteer hours, build your civic profile, and earn verified certificates.</p>
       </div>
     </div>
+  </div>
+</section>
 
-    <!-- SECTION 3: EVENTS / HOW IT WORKS -->
+<!-- SECTION 3: EVENTS / HOW IT WORKS -->
 <section id="events" class="vp-section events-section">
-  <div class="vp-container">
+  <div class="vp-container2">
     <span class="section-badge"><i class="bi bi-lightning-charge-fill"></i> How It Works</span>
     <h2 class="section-title">Get Started in <span>3 Easy Steps</span></h2>
     <p class="section-desc">
@@ -910,16 +978,23 @@
 
 <!-- SECTION 4: CONTACT & SUPPORT -->
 <section id="contact" class="vp-section contact-section">
-  <div class="vp-container">
-    <span class="section-badge"><i class="bi bi-envelope-heart-fill"></i> Get In Touch</span>
-    <h2 class="section-title">Contact <span>&amp; Support</span></h2>
-    <p class="section-desc" style="margin-bottom:1.5rem;">
-      Have questions or want to partner with ServeDavao? Chat with our assistant or send us a direct message.
-    </p>
+  <div style="width:100%;max-width:1150px;margin-inline:auto;padding-inline:clamp(1rem,4vw,2.5rem);box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;height:100%;">
 
     <div class="contact-layout">
-      <!-- LEFT COLUMN: Contact Info + FAQ Chatbot -->
-      <div style="display:flex;flex-direction:column;gap:1rem;">
+
+      <!-- LEFT COLUMN: Badge + Title + Desc + Info + Chatbot -->
+      <div style="display:flex;flex-direction:column;gap:0.75rem;justify-content:center;">
+
+        <!-- Header text -->
+        <div>
+          <span class="section-badge"><i class="bi bi-envelope-heart-fill"></i> Get In Touch</span>
+          <h2 class="section-title" style="text-align:left;">Contact <span>&amp; Support</span></h2>
+          <p class="section-desc" style="text-align:left;margin-bottom:0;max-width:100%;">
+            Have questions or want to partner with ServeDavao? Chat with our assistant or send us a direct message.
+          </p>
+        </div>
+
+        <!-- Contact Info -->
         <div class="contact-info-box">
           <div class="ci-row">
             <div class="ci-icon"><i class="bi bi-geo-alt-fill"></i></div>
@@ -931,26 +1006,29 @@
           </div>
         </div>
 
+        <!-- FAQ Chatbot -->
         <div id="faq-chatbot">
           <div id="faq-chatbot-header">
             <div class="bot-avatar"><i class="bi bi-robot"></i></div>
             <div class="bot-info"><h4>ServeDavao Assistant</h4><p>Ask anything about volunteering</p></div>
           </div>
           <div id="faq-messages"></div>
+          <div id="faq-chips-area"></div>
           <div id="faq-input-area">
             <input id="faq-input" type="text" placeholder="Ask a question..." autocomplete="off" />
             <button id="faq-send-btn"><i class="bi bi-send-fill"></i></button>
           </div>
         </div>
+
       </div>
 
       <!-- RIGHT COLUMN: Contact Form -->
       <div class="contact-form-card">
-        <h3 style="font-size:1.1rem;font-weight:800;color:#111827;margin-bottom:0.85rem;">Send Us a Message</h3>
-        <form id="contactFormSecure" action="{{ route('contact.submit') }}" method="POST" style="display:flex;flex-direction:column;">
+        <h3 style="font-size:1.05rem;font-weight:800;color:#111827;margin-bottom:0.75rem;">Send Us a Message</h3>
+        <form id="contactFormSecure" action="{{ route('contact.submit') }}" method="POST" style="display:flex;flex-direction:column;flex:1;">
           @csrf
           <div style="display:none;"><input type="text" name="website" tabindex="-1" autocomplete="off"><input type="url" name="url" tabindex="-1" autocomplete="off"></div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:0.75rem;">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;">
             <div class="cf-group"><label for="firstName" class="cf-label">First Name *</label><input type="text" id="firstName" name="firstName" required class="cf-input" placeholder="First name"></div>
             <div class="cf-group"><label for="lastName" class="cf-label">Last Name *</label><input type="text" id="lastName" name="lastName" required class="cf-input" placeholder="Last name"></div>
           </div>
@@ -965,21 +1043,22 @@
               <option value="other">Other</option>
             </select>
           </div>
-          <div class="cf-group"><label for="message" class="cf-label">Message *</label><textarea id="message" name="message" rows="3" required class="cf-input" style="resize:vertical;" placeholder="How can we help you?"></textarea></div>
-          
-          <div style="margin-top:0.35rem;margin-bottom:0.25rem;">
-            <div class="g-recaptcha" data-sitekey="{{ config('services.recaptcha.site_key') }}" style="transform:scale(0.88);transform-origin:left center;"></div>
+          <div class="cf-group" style="flex:1;"><label for="message" class="cf-label">Message *</label><textarea id="message" name="message" rows="3" required class="cf-input" style="resize:none;flex:1;height:100%;" placeholder="How can we help you?"></textarea></div>
+
+          <div style="margin-top:0.4rem;margin-bottom:0.2rem;">
+            <div class="g-recaptcha" data-sitekey="{{ config('services.recaptcha.site_key') }}" style="transform:scale(0.85);transform-origin:left center;"></div>
           </div>
-          
+
           <button type="submit" class="btn-submit"><span>Send Message</span><i class="bi bi-send"></i></button>
         </form>
-        <div id="successMessage" class="hidden" style="margin-top:0.75rem;padding:0.75rem;background:#d1fae5;border:1px solid #6ee7b7;border-radius:8px;color:#065f46;font-size:0.85rem;display:flex;align-items:center;gap:0.4rem;">
+        <div id="successMessage" class="hidden" style="margin-top:0.6rem;padding:0.6rem 0.75rem;background:#d1fae5;border:1px solid #6ee7b7;border-radius:8px;color:#065f46;font-size:0.82rem;display:flex;align-items:center;gap:0.4rem;">
           <i class="bi bi-check-circle-fill"></i><p id="successText" style="margin:0;font-weight:600;">Message sent successfully!</p>
         </div>
-        <div id="errorMessage" class="hidden" style="margin-top:0.75rem;padding:0.75rem;background:#fee2e2;border:1px solid #fca5a5;border-radius:8px;color:#991b1b;font-size:0.85rem;display:flex;align-items:center;gap:0.4rem;">
+        <div id="errorMessage" class="hidden" style="margin-top:0.6rem;padding:0.6rem 0.75rem;background:#fee2e2;border:1px solid #fca5a5;border-radius:8px;color:#991b1b;font-size:0.82rem;display:flex;align-items:center;gap:0.4rem;">
           <i class="bi bi-exclamation-circle-fill"></i><p id="errorText" style="margin:0;font-weight:600;">Error sending message.</p>
         </div>
       </div>
+
     </div>
 
     <!-- SITE FOOTER BAR -->
@@ -990,38 +1069,223 @@
       </div>
       <div>Empowering Davao City through volunteerism.</div>
     </div>
+
   </div>
 </section>
 
 <!-- FAQ CHATBOT SCRIPT -->
 <script>
-(function () {
-  const faqs = [
-    { label:'Become a volunteer', keywords:['become a volunteer','how to volunteer','volunteer','join'], answer:'To become a volunteer, create an account, browse events, and click Join on any event. Your service hours are tracked automatically!' },
-    { label:'Post events', keywords:['organization','org','post event','create event','organizer'], answer:'Organizations can register as organizers to post events, manage volunteers, scan QR attendance codes, and generate reports.' },
-    { label:'Is it free?', keywords:['free','cost','price','fee'], answer:'ServeDavao is completely free for both volunteers and organizers.' },
-    { label:'Track hours', keywords:['track','hours','service hours','log hours'], answer:'Service hours are recorded automatically when attendance is verified by organizers via QR code.' }
+document.addEventListener('DOMContentLoaded', function () {
+
+  // ── Elements ──────────────────────────────────────────────────────────────
+  const messagesEl = document.getElementById('faq-messages');
+  const inputEl    = document.getElementById('faq-input');
+  const sendBtn    = document.getElementById('faq-send-btn');
+  const chatbot    = document.getElementById('faq-chatbot');
+  if (!messagesEl || !inputEl || !sendBtn || !chatbot) return;
+
+  // ── State ─────────────────────────────────────────────────────────────────
+  let conversationEnded = false;   // true after user says "No, thank you."
+
+  // ── FAQ topics ────────────────────────────────────────────────────────────
+  const FAQS = [
+    {
+      label: 'Existing Events',
+      async: true,          // fetches from server
+    },
+    {
+      label: 'Become a Volunteer',
+      answer: "To become a volunteer, create an account, browse the available events, and click 'Join' on an event you want to participate in. Your service hours will be tracked automatically.",
+    },
+    {
+      label: 'Post Events',
+      answer: 'Organizations can register as organizers to post events, manage volunteers, scan QR attendance codes, and generate service-hour reports.',
+    },
+    {
+      label: 'QR Attendance',
+      answer: 'When you attend an event, the organizer can scan your QR code to verify your attendance. Your service hours will then be recorded in the system.',
+    },
+    {
+      label: 'Organizer Verification',
+      answer: 'To help ensure that organizers are legitimate, all organizers go through a verification process that includes ID analysis and liveness checks.',
+    },
+    {
+      label: 'Is it Free?',
+      answer: 'Yes. ServeDavao is completely free for both volunteers and organizers.',
+    },
   ];
-  const chatbot=document.getElementById('faq-chatbot'),messagesEl=document.getElementById('faq-messages'),inputEl=document.getElementById('faq-input'),sendBtn=document.getElementById('faq-send-btn');
-  function addMsg(text,role){
-    const w=document.createElement('div');w.className='faq-msg '+role;
-    const av=document.createElement('div');av.className='msg-avatar';av.innerHTML=role==='bot'?'<i class="bi bi-robot"></i>':'<i class="bi bi-person-fill"></i>';
-    const b=document.createElement('div');b.className='faq-bubble';b.textContent=text;
-    w.appendChild(av);w.appendChild(b);messagesEl.appendChild(w);messagesEl.scrollTop=messagesEl.scrollHeight;
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
+
+  const chipsArea = document.getElementById('faq-chips-area');
+
+  /** Clear all chips from the permanent slot */
+  function clearChips() {
+    chipsArea.innerHTML = '';
   }
-  function handleInput(q){
-    if(!q.trim())return;
-    addMsg(q,'user');inputEl.value='';
-    const l=q.toLowerCase();
-    const match=faqs.find(f=>f.keywords.some(k=>l.includes(k)));
-    setTimeout(()=>{
-      addMsg(match?match.answer:"Thanks for reaching out! Contact us directly via email at contact@servedavao.org.",'bot');
-    },500);
+
+  /** Populate the permanent chip slot — layout never shifts */
+  function insertChipRow(items) {
+    clearChips();
+    items.forEach(({ label, onClick }) => {
+      const btn = document.createElement('button');
+      btn.className = 'faq-chip';
+      btn.textContent = label;
+      btn.addEventListener('click', () => { clearChips(); onClick(); });
+      chipsArea.appendChild(btn);
+    });
   }
-  sendBtn.addEventListener('click',()=>handleInput(inputEl.value));
-  inputEl.addEventListener('keydown',e=>{if(e.key==='Enter')handleInput(inputEl.value);});
-  addMsg('Hello! Ask me any question about ServeDavao volunteering.','bot');
-})();
+
+  /** Add a chat bubble */
+  function addMsg(text, role, isHTML = false) {
+    const w  = document.createElement('div'); w.className = 'faq-msg ' + role;
+    const av = document.createElement('div'); av.className = 'msg-avatar';
+    av.innerHTML = role === 'bot'
+      ? '<i class="bi bi-robot"></i>'
+      : '<i class="bi bi-person-fill"></i>';
+    const b = document.createElement('div'); b.className = 'faq-bubble';
+    if (isHTML) { b.innerHTML = text; } else { b.textContent = text; }
+    w.appendChild(av); w.appendChild(b);
+    messagesEl.appendChild(w);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  /** Show the main FAQ option chips */
+  function showMainOptions() {
+    insertChipRow(FAQS.map(f => ({
+      label: f.label,
+      onClick: () => handleFaq(f),
+    })));
+  }
+
+  /** Show follow-up chips: "Another question?" / "No, thank you." */
+  function showFollowUp() {
+    addMsg('Do you have another question?', 'bot');
+    insertChipRow([
+      {
+        label: 'Yes',
+        onClick: () => {
+          addMsg('Yes', 'user');
+          setTimeout(() => {
+            addMsg("Sure! What would you like to know?", 'bot');
+            showMainOptions();
+          }, 400);
+        },
+      },
+      {
+        label: 'No, thank you.',
+        onClick: () => {
+          conversationEnded = true;
+          addMsg('No, thank you.', 'user');
+          setTimeout(() => {
+            addMsg("You're welcome! Have a great day! 😊", 'bot');
+          }, 400);
+        },
+      },
+    ]);
+  }
+
+  /** Handle a single FAQ selection */
+  async function handleFaq(faq) {
+    addMsg(faq.label, 'user');
+
+    if (faq.async) {
+      // ── Existing Events: fetch from server ─────────────────────────────
+      addMsg('Fetching the most active events...', 'bot');
+      try {
+        const res  = await fetch('{{ route('chatbot.events') }}');
+        const data = await res.json();
+        const list = data.events || [];
+
+        if (list.length === 0) {
+          setTimeout(() => {
+            addMsg('There are no active events at the moment. Check back soon!', 'bot');
+            showFollowUp();
+          }, 400);
+        } else {
+          // Build numbered HTML list
+          const items = list.map((e, i) => {
+            const count = e.volunteers_count ?? e.current_volunteers ?? 0;
+            return `${i + 1}. <strong>${e.title}</strong> – ${count} participant${count !== 1 ? 's' : ''}`;
+          }).join('<br>');
+
+          const html = `Here are the ${list.length} most active existing events right now:<br><br>${items}<br><br>You can select an event to view its details and join if slots are still available.`;
+
+          // Replace the "Fetching…" bubble
+          const bubbles = messagesEl.querySelectorAll('.faq-msg.bot .faq-bubble');
+          const last = bubbles[bubbles.length - 1];
+          if (last) { last.innerHTML = html; }
+          messagesEl.scrollTop = messagesEl.scrollHeight;
+
+          setTimeout(() => showFollowUp(), 300);
+        }
+      } catch (err) {
+        const bubbles = messagesEl.querySelectorAll('.faq-msg.bot .faq-bubble');
+        const last = bubbles[bubbles.length - 1];
+        if (last) last.textContent = 'Sorry, I could not load events right now. Please try again later.';
+        setTimeout(() => showFollowUp(), 300);
+      }
+    } else {
+      // ── Static FAQ answer ───────────────────────────────────────────────
+      setTimeout(() => {
+        addMsg(faq.answer, 'bot');
+        showFollowUp();
+      }, 450);
+    }
+  }
+
+  /** Handle free-text typed by the user */
+  function handleTyped(q) {
+    q = q.trim();
+    if (!q) return;
+    clearChips();
+    inputEl.value = '';
+
+    // If conversation ended, restart
+    if (conversationEnded) {
+      conversationEnded = false;
+      addMsg(q, 'user');
+      setTimeout(() => {
+        addMsg("Welcome back! Here's what I can help you with:", 'bot');
+        showMainOptions();
+      }, 400);
+      return;
+    }
+
+    // Try to match a FAQ by keyword
+    const lower = q.toLowerCase();
+    const match = FAQS.find(f =>
+      lower.includes(f.label.toLowerCase()) ||
+      (f.label === 'Existing Events'       && (lower.includes('event') || lower.includes('existing'))) ||
+      (f.label === 'Become a Volunteer'    && (lower.includes('volunteer') || lower.includes('join'))) ||
+      (f.label === 'Post Events'           && (lower.includes('post') || lower.includes('organizer') || lower.includes('org'))) ||
+      (f.label === 'QR Attendance'         && (lower.includes('qr') || lower.includes('attendance') || lower.includes('scan'))) ||
+      (f.label === 'Organizer Verification'&& (lower.includes('verification') || lower.includes('verify') || lower.includes('legit'))) ||
+      (f.label === 'Is it Free?'           && (lower.includes('free') || lower.includes('cost') || lower.includes('fee') || lower.includes('price')))
+    );
+
+    if (match) {
+      handleFaq(match);
+    } else {
+      addMsg(q, 'user');
+      setTimeout(() => {
+        addMsg("I'm not sure about that. Here are the topics I can help with:", 'bot');
+        showMainOptions();
+      }, 450);
+    }
+  }
+
+  // ── Event listeners ───────────────────────────────────────────────────────
+  sendBtn.addEventListener('click', () => handleTyped(inputEl.value));
+  inputEl.addEventListener('keydown', e => {
+    if (e.key === 'Enter') handleTyped(inputEl.value);
+  });
+
+  // ── Boot ──────────────────────────────────────────────────────────────────
+  addMsg('Hello! Ask me any question about ServeDavao volunteering.', 'bot');
+  showMainOptions();
+
+});
 </script>
 
 <!-- CONTACT FORM SUBMIT SCRIPT -->

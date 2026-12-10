@@ -34,14 +34,17 @@ Route::get('/api/chatbot/current-events', function() {
     try {
         $events = \App\Models\Event::where('status', 'active')
             ->where('date', '>=', now())
-            ->orderBy('date', 'asc')
+            ->withCount(['volunteers' => function($q) {
+                $q->where('status', 'registered');
+            }])
+            ->orderByDesc('volunteers_count')
             ->take(5)
-            ->get();
+            ->get(['id', 'title', 'current_volunteers', 'required_volunteers', 'date']);
         return response()->json(['success' => true, 'events' => $events]);
     } catch (\Throwable $e) {
-        return response()->json(['success' => false, 'events' => []]);
+        return response()->json(['success' => false, 'events' => [], 'error' => $e->getMessage()]);
     }
-});
+})->name('chatbot.events');
 
 // Legal Pages (public)
 Route::get('/terms', fn() => view('terms'))->name('terms');
