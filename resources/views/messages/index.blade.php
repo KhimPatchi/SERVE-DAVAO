@@ -1322,36 +1322,51 @@ function chatApp() {
             }
 
             this.locatingLocation = true;
-            navigator.geolocation.getCurrentPosition(
-                (position) => {
-                    this.locatingLocation = false;
-                    const lat = Number(position.coords.latitude.toFixed(4));
-                    const lng = Number(position.coords.longitude.toFixed(4));
-                    const acc = position.coords.accuracy !== null && position.coords.accuracy !== undefined
-                        ? Number(position.coords.accuracy.toFixed(2))
-                        : null;
 
-                    this.pendingLocation = {
-                        latitude: lat,
-                        longitude: lng,
-                        location_label: 'My location',
-                        location_accuracy: acc,
-                        source: 'current',
-                    };
-                },
+            const onSuccess = (position) => {
+                this.locatingLocation = false;
+                const lat = Number(position.coords.latitude.toFixed(4));
+                const lng = Number(position.coords.longitude.toFixed(4));
+                const acc = position.coords.accuracy !== null && position.coords.accuracy !== undefined
+                    ? Number(position.coords.accuracy.toFixed(2))
+                    : null;
+
+                this.pendingLocation = {
+                    latitude: lat,
+                    longitude: lng,
+                    location_label: 'My location',
+                    location_accuracy: acc,
+                    source: 'current',
+                };
+            };
+
+            const onError = (err) => {
+                this.locatingLocation = false;
+                if (err.code === 1) {
+                    this.locationError = 'Location permission was denied. Enable location access in your browser settings to share your location.';
+                } else if (err.code === 2) {
+                    this.locationError = 'Unable to determine your current location. Please try again.';
+                } else if (err.code === 3) {
+                    this.locationError = 'Location request timed out. Move near a window or enable precise location, then try again.';
+                } else {
+                    this.locationError = 'Unable to access your location. Please try again.';
+                }
+            };
+
+            navigator.geolocation.getCurrentPosition(
+                onSuccess,
                 (err) => {
-                    this.locatingLocation = false;
-                    if (err.code === 1) {
-                        this.locationError = 'Location permission was denied. Enable location access in your browser settings to share your location.';
-                    } else if (err.code === 2) {
-                        this.locationError = 'Unable to determine your current location. Please try again.';
-                    } else if (err.code === 3) {
-                        this.locationError = 'Location request timed out. Please try again.';
-                    } else {
-                        this.locationError = 'Unable to access your location. Please try again.';
+                    if (err.code === 2 || err.code === 3) {
+                        navigator.geolocation.getCurrentPosition(
+                            onSuccess,
+                            onError,
+                            { enableHighAccuracy: false, timeout: 20000, maximumAge: 300000 }
+                        );
+                        return;
                     }
+                    onError(err);
                 },
-                { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+                { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
             );
         },
 
