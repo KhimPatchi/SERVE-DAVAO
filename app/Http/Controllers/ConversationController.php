@@ -57,6 +57,8 @@ class ConversationController extends Controller
             abort(403, 'You are not authorized to view this conversation.');
         }
 
+        $conversation->loadMissing('event');
+
         $conversationsData = $this->conversationService->getUserConversationsWithStats($user);
         $messages = $this->conversationService->getConversationMessages($conversation);
         $unreadCount = $this->conversationService->getTotalUnreadCount($user);

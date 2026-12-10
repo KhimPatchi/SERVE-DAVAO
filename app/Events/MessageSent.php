@@ -79,6 +79,11 @@ class MessageSent implements ShouldBroadcastNow
             ] : null,
             'attachment_url' => $this->message->attachment_url,
             'attachment_type' => $this->message->attachment_type,
+            'latitude' => $this->message->latitude,
+            'longitude' => $this->message->longitude,
+            'location_label' => $this->message->location_label,
+            'location_accuracy' => $this->message->location_accuracy,
+            'map_url' => $this->message->map_url,
             'created_at' => $this->message->created_at->toISOString(),
             'formatted_time' => $this->message->formatted_time,
         ];

@@ -878,7 +878,9 @@
 
                         const senderName = e.sender ? e.sender.name : 'System';
                         const avatar = e.sender ? e.sender.avatar_url : '{{ asset('images/default-avatar.svg') }}';
-                        window.showNotification(senderName, e.message || 'Sent an attachment', avatar);
+                        const hasLocation = e.latitude !== null && e.latitude !== undefined && e.longitude !== null && e.longitude !== undefined;
+                        const previewText = hasLocation ? 'Shared a location' : (e.message || 'Sent an attachment');
+                        window.showNotification(senderName, previewText, avatar);
                     });
 
                 // Join presence channel to track online status system-wide

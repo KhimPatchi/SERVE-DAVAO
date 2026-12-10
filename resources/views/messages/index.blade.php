@@ -182,6 +182,16 @@
 {{-- ════════════════════════════════════════════════
      COMPONENT ROOT — Alpine.js binding here
      ════════════════════════════════════════════════ --}}
+@php
+    $eventLocationPayload = null;
+    if (isset($activeConversation) && $activeConversation->event && $activeConversation->event->latitude !== null && $activeConversation->event->longitude !== null) {
+        $eventLocationPayload = [
+            'latitude' => round((float) $activeConversation->event->latitude, 4),
+            'longitude' => round((float) $activeConversation->event->longitude, 4),
+            'label' => \Illuminate\Support\Str::limit($activeConversation->event->location ?: 'Event venue', 150, ''),
+        ];
+    }
+@endphp
 <div id="chat-root"
      class="flex h-[85vh] min-h-[540px] bg-white rounded-2xl shadow-xl border border-slate-200/60 overflow-hidden"
      x-data="chatApp()" x-init="init()"
@@ -190,6 +200,8 @@
      data-auth-id="{{ json_encode(auth()->id()) }}"
      data-send-route="{{ isset($activeConversation) ? route('messages.send', ':id') : '' }}"
      data-all-messages-route="{{ isset($activeConversation) ? route('messages.all-messages', ':id') : '' }}"
+     data-delete-route="{{ isset($activeConversation) ? route('messages.delete', ':id') : '' }}"
+     data-event-location="{{ json_encode($eventLocationPayload) }}"
      data-csrf="{{ csrf_token() }}">
 
     {{-- ══════════════════════════════════════════
@@ -390,7 +402,8 @@
                         </div>
 
                         {{-- Outer wrapper: controls overall row direction & spacing --}}
-                        <div :id="'msg-container-' + (msg.id ?? index)"
+                        <div x-show="!msg.deleted_at"
+                             :id="'msg-container-' + (msg.id ?? index)"
                              class="flex w-full mb-1 transition-all duration-500 px-2 py-1"
                              :class="[
                                  isSystemMsg(msg) ? 'justify-center' : (isMine(msg) ? 'justify-end' : 'justify-start'),
@@ -446,8 +459,34 @@
                                         </div>
                                     </a>
 
+                                    {{-- Location card (incoming) --}}
+                                    <div x-show="hasLocation(msg)"
+                                         class="w-64 max-w-full bg-white border border-slate-200 rounded-2xl p-3 shadow-sm mb-0.5">
+                                        <div class="flex items-start gap-2.5">
+                                            <div class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                                                <i class="bi bi-geo-alt-fill text-sm"></i>
+                                            </div>
+                                            <div class="min-w-0 flex-1">
+                                                <p class="text-xs font-bold text-slate-800 truncate"
+                                                   x-text="msg.location_label || 'Shared location'"></p>
+                                                <p class="text-[11px] text-slate-500 mt-0.5"
+                                                   x-text="Number(msg.latitude).toFixed(4) + ', ' + Number(msg.longitude).toFixed(4)"></p>
+                                                <p x-show="msg.location_accuracy !== null && msg.location_accuracy !== undefined"
+                                                   class="text-[10px] text-slate-400 mt-0.5"
+                                                   x-text="formatAccuracy(msg.location_accuracy)"></p>
+                                            </div>
+                                        </div>
+                                        <a :href="mapUrl(msg)"
+                                           target="_blank"
+                                           rel="noopener noreferrer"
+                                           class="mt-2.5 w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition-colors">
+                                            <i class="bi bi-box-arrow-up-right text-[11px]"></i>
+                                            <span>Open in Maps</span>
+                                        </a>
+                                    </div>
+
                                     {{-- Text bubble --}}
-                                    <div x-show="msg.message && msg.message.trim() !== ''"
+                                    <div x-show="msg.message && msg.message.trim() !== '' && !(hasLocation(msg) && msg.message === '📍 Shared location')"
                                          class="bbl-in px-3.5 py-2 text-[13.5px] leading-snug break-words
                                                 bg-white border border-slate-200 text-slate-800 shadow-sm">
                                         <span x-text="msg.message" class="whitespace-pre-wrap"></span>
@@ -464,7 +503,14 @@
 
                         {{-- ③ OUTGOING message (mine) --}}
                         <template x-if="!isSystemMsg(msg) && isMine(msg)">
-                            <div class="flex flex-col items-end gap-0.5 max-w-[72%]">
+                            <div class="group flex items-end gap-1.5 max-w-[80%] sm:max-w-[72%]">
+                                <button type="button"
+                                        @click="deleteMessage(msg)"
+                                        title="Delete message"
+                                        class="opacity-0 group-hover:opacity-100 focus:opacity-100 w-7 h-7 rounded-full hover:bg-red-50 text-slate-300 hover:text-red-500 flex items-center justify-center transition-all shrink-0 mb-1">
+                                    <i class="bi bi-trash text-xs"></i>
+                                </button>
+                                <div class="flex flex-col items-end gap-0.5 min-w-0">
 
                                 {{-- Image attachment --}}
                                 <img x-show="msg.attachment_url && msg.attachment_type && msg.attachment_type.startsWith('image/')"
@@ -486,8 +532,34 @@
                                     </div>
                                 </a>
 
+                                {{-- Location card (outgoing) --}}
+                                <div x-show="hasLocation(msg)"
+                                     class="w-64 max-w-full bg-blue-600 text-white rounded-2xl p-3 shadow-sm mb-0.5">
+                                    <div class="flex items-start gap-2.5">
+                                        <div class="w-8 h-8 rounded-xl bg-white/15 text-white flex items-center justify-center shrink-0">
+                                            <i class="bi bi-geo-alt-fill text-sm"></i>
+                                        </div>
+                                        <div class="min-w-0 flex-1">
+                                            <p class="text-xs font-bold text-white truncate"
+                                               x-text="msg.location_label || 'Shared location'"></p>
+                                            <p class="text-[11px] text-blue-100 mt-0.5"
+                                               x-text="Number(msg.latitude).toFixed(4) + ', ' + Number(msg.longitude).toFixed(4)"></p>
+                                            <p x-show="msg.location_accuracy !== null && msg.location_accuracy !== undefined"
+                                               class="text-[10px] text-blue-100/90 mt-0.5"
+                                               x-text="formatAccuracy(msg.location_accuracy)"></p>
+                                        </div>
+                                    </div>
+                                    <a :href="mapUrl(msg)"
+                                       target="_blank"
+                                       rel="noopener noreferrer"
+                                       class="mt-2.5 w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition-colors">
+                                        <i class="bi bi-box-arrow-up-right text-[11px]"></i>
+                                        <span>Open in Maps</span>
+                                    </a>
+                                </div>
+
                                 {{-- Text bubble --}}
-                                <div x-show="msg.message && msg.message.trim() !== ''"
+                                <div x-show="msg.message && msg.message.trim() !== '' && !(hasLocation(msg) && msg.message === '📍 Shared location')"
                                      class="bbl-out px-3.5 py-2 text-[13.5px] leading-snug break-words
                                             bg-blue-600 text-white shadow-sm">
                                     <span x-text="msg.message" class="whitespace-pre-wrap"></span>
@@ -498,6 +570,7 @@
                                     <i class="bi bi-check2-all text-[11px] text-blue-400"></i>
                                     <span x-text="msg.formatted_time || 'Just now'"
                                           class="text-[10px] text-slate-400"></span>
+                                </div>
                                 </div>
                             </div>
                         </template>
@@ -533,8 +606,51 @@
                     </button>
                 </div>
 
+                {{-- Location error banner --}}
+                <div x-cloak x-show="locationError"
+                     class="flex items-start gap-2.5 mb-3 p-3 bg-red-50 border border-red-200 rounded-xl text-red-700">
+                    <i class="bi bi-exclamation-triangle-fill text-sm mt-0.5 shrink-0"></i>
+                    <p class="text-xs font-medium flex-1" x-text="locationError"></p>
+                    <button type="button" @click="locationError = null"
+                            class="w-6 h-6 rounded-full hover:bg-red-100 text-red-500 flex items-center justify-center shrink-0">
+                        <i class="bi bi-x text-sm font-bold"></i>
+                    </button>
+                </div>
+
+                {{-- Location confirmation card before sending --}}
+                <div x-cloak x-show="pendingLocation"
+                     class="flex items-center gap-3 mb-3 p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl">
+                    <div class="w-10 h-10 bg-emerald-100 text-emerald-600 rounded-lg flex items-center justify-center shrink-0">
+                        <i class="bi bi-geo-alt-fill text-lg"></i>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-xs font-bold text-slate-800 truncate"
+                           x-text="pendingLocation ? pendingLocation.location_label : ''"></p>
+                        <p class="text-[11px] text-slate-600"
+                           x-text="pendingLocation && pendingLocation.source === 'current'
+                               ? 'Share my current location with this conversation'
+                               : 'Event venue location'"></p>
+                        <p class="text-[10px] text-slate-500 mt-0.5"
+                           x-text="pendingLocation
+                               ? (Number(pendingLocation.latitude).toFixed(4) + ', ' + Number(pendingLocation.longitude).toFixed(4)
+                                   + (pendingLocation.location_accuracy !== null && pendingLocation.location_accuracy !== undefined
+                                       ? ' · ' + formatAccuracy(pendingLocation.location_accuracy)
+                                       : ''))
+                               : ''"></p>
+                    </div>
+                    <button type="button" @click="sendMessage()" :disabled="sending"
+                            class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors shrink-0 disabled:opacity-50">
+                        Send pin
+                    </button>
+                    <button type="button" @click="clearLocation()"
+                            class="w-7 h-7 rounded-full bg-red-50 hover:bg-red-100 text-red-500
+                                   flex items-center justify-center transition-colors shrink-0">
+                        <i class="bi bi-x text-sm font-bold"></i>
+                    </button>
+                </div>
+
                 {{-- Compose row --}}
-                <form @submit.prevent="sendMessage()" class="flex items-end gap-2">
+                <form @submit.prevent="sendMessage()" class="flex items-end gap-2 relative">
 
                     {{-- Hidden file input --}}
                     <input type="file" x-ref="fileInput" @change="handleFile($event)" class="hidden">
@@ -546,6 +662,52 @@
                                    transition-colors">
                         <i class="bi bi-paperclip text-lg"></i>
                     </button>
+
+                    {{-- Location picker button + popover --}}
+                    <div class="relative shrink-0" @click.away="showLocationMenu = false">
+                        <button type="button"
+                                @click="showLocationMenu = !showLocationMenu"
+                                title="Share location"
+                                :disabled="locatingLocation || sending"
+                                class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-emerald-50
+                                       text-slate-500 hover:text-emerald-600 flex items-center justify-center
+                                       transition-colors disabled:opacity-60">
+                            <i x-show="!locatingLocation" class="bi bi-geo-alt text-lg"></i>
+                            <span x-show="locatingLocation"
+                                  class="spin-icon w-4 h-4 border-2 border-emerald-200 border-t-emerald-600 rounded-full inline-block">
+                            </span>
+                        </button>
+
+                        <div x-cloak x-show="showLocationMenu"
+                             x-transition:enter="transition ease-out duration-100"
+                             x-transition:enter-start="transform opacity-0 scale-95"
+                             x-transition:enter-end="transform opacity-100 scale-100"
+                             x-transition:leave="transition ease-in duration-75"
+                             x-transition:leave-start="transform opacity-100 scale-100"
+                             x-transition:leave-end="transform opacity-0 scale-95"
+                             class="absolute bottom-12 left-0 w-64 max-w-[calc(100vw-2rem)] bg-white border border-slate-200 rounded-2xl shadow-xl p-1.5 z-40">
+                            <button type="button"
+                                    @click="requestCurrentLocation()"
+                                    class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-emerald-50 transition-colors flex items-start gap-2.5">
+                                <i class="bi bi-crosshair text-emerald-600 text-sm mt-0.5 shrink-0"></i>
+                                <div class="min-w-0">
+                                    <p class="text-xs font-semibold text-slate-800">Share my location</p>
+                                    <p class="text-[10px] text-slate-500 leading-snug">Share my current location with this conversation</p>
+                                </div>
+                            </button>
+
+                            <button x-show="eventLocation"
+                                    type="button"
+                                    @click="selectEventLocation()"
+                                    class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-blue-50 transition-colors flex items-start gap-2.5 mt-0.5">
+                                <i class="bi bi-pin-map-fill text-blue-600 text-sm mt-0.5 shrink-0"></i>
+                                <div class="min-w-0">
+                                    <p class="text-xs font-semibold text-slate-800">Share event location</p>
+                                    <p class="text-[10px] text-slate-500 truncate" x-text="eventLocation ? eventLocation.label : ''"></p>
+                                </div>
+                            </button>
+                        </div>
+                    </div>
 
                     {{-- Text input wrapper --}}
                     <div class="flex-1 flex items-end bg-slate-100 rounded-2xl border border-transparent
@@ -723,6 +885,13 @@ function chatApp() {
         attachmentName:    '',
         attachmentSizeLabel: '',
 
+        /* Location state */
+        showLocationMenu: false,
+        locatingLocation: false,
+        locationError:    null,
+        pendingLocation:  null,
+        eventLocation:    null,
+
         /* Datepicker state */
         showDatePickerModal: false,
         pickerYear: new Date().getFullYear(),
@@ -736,12 +905,31 @@ function chatApp() {
         csrfToken:         null,
         sendRoute:         null,
         allMessagesRoute:  null,
+        deleteRoute:       null,
         seenIds:           new Set(),
 
         /* ── Helpers ───────────────────────────────── */
         isMine(msg)      { return parseInt(msg.user_id) === parseInt(this.authId); },
         isSystemMsg(msg) { return msg.user_id === null || msg.user_id === undefined || !!msg.is_system_message; },
-        canSend()        { return !this.sending && (this.draft.trim() !== '' || this.attachmentFile !== null); },
+        hasLocation(msg) {
+            return !!msg && !msg.deleted_at
+                && msg.latitude !== null && msg.latitude !== undefined
+                && msg.longitude !== null && msg.longitude !== undefined;
+        },
+        mapUrl(msg) {
+            return msg.map_url || (`https://www.google.com/maps?q=${msg.latitude},${msg.longitude}`);
+        },
+        formatAccuracy(acc) {
+            if (acc === null || acc === undefined || acc === '') return '';
+            return `± ${Math.round(Number(acc))} m`;
+        },
+        canSend() {
+            return !this.sending && (
+                this.draft.trim() !== '' ||
+                this.attachmentFile !== null ||
+                this.pendingLocation !== null
+            );
+        },
 
         isLastInGroup(index) {
             if (index >= this.messages.length - 1) return true;
@@ -952,6 +1140,8 @@ function chatApp() {
             this.csrfToken       = root.dataset.csrf;
             this.sendRoute       = root.dataset.sendRoute;
             this.allMessagesRoute = root.dataset.allMessagesRoute;
+            this.deleteRoute     = root.dataset.deleteRoute;
+            this.eventLocation   = root.dataset.eventLocation ? JSON.parse(root.dataset.eventLocation) : null;
 
             window.addEventListener('online-users-updated', (e) => {
                 this.onlineUsers = e.detail;
@@ -1012,6 +1202,9 @@ function chatApp() {
                             this.scrollBottom();
                             this.updateSidebar(e, false);
                         }
+                    })
+                    .listen('.message.deleted', (e) => {
+                        this.messages = this.messages.filter(m => m.id !== e.id);
                     });
             }
 
@@ -1030,15 +1223,21 @@ function chatApp() {
         /* Normalize an Echo event into a message object */
         normalizeEvent(e) {
             return {
-                id:               e.id,
-                message:          e.message,
-                user_id:          e.user_id ?? (e.sender ? e.sender.id : null),
+                id:                e.id,
+                message:           e.message,
+                user_id:           e.user_id ?? (e.sender ? e.sender.id : null),
                 is_system_message: e.is_system_message || false,
-                formatted_time:   e.formatted_time || 'Just now',
-                created_at:       e.created_at,
-                sender:           e.sender,
-                attachment_url:   e.attachment_url  || null,
-                attachment_type:  e.attachment_type || null,
+                formatted_time:    e.formatted_time || 'Just now',
+                created_at:        e.created_at,
+                deleted_at:        e.deleted_at ?? null,
+                sender:            e.sender,
+                attachment_url:    e.attachment_url  || null,
+                attachment_type:   e.attachment_type || null,
+                latitude:          e.latitude ?? null,
+                longitude:         e.longitude ?? null,
+                location_label:    e.location_label ?? null,
+                location_accuracy: e.location_accuracy ?? null,
+                map_url:           e.map_url ?? null,
             };
         },
 
@@ -1047,9 +1246,10 @@ function chatApp() {
             const lastMsgEl = document.getElementById(`last-msg-${e.conversation_id}`);
             if (!lastMsgEl) return;
 
+            const hasLoc = e.latitude !== null && e.latitude !== undefined && e.longitude !== null && e.longitude !== undefined;
             lastMsgEl.textContent = e.message
                 ? e.message
-                : (e.attachment_url ? '📎 Attachment' : 'New message');
+                : (hasLoc ? '📍 Shared location' : (e.attachment_url ? '📎 Attachment' : 'New message'));
 
             /* Move to top of list */
             const convLink = lastMsgEl.closest('a');
@@ -1106,6 +1306,74 @@ function chatApp() {
             if (this.$refs.fileInput) this.$refs.fileInput.value = '';
         },
 
+        /* ── Location handling ─────────────────────── */
+        requestCurrentLocation() {
+            this.showLocationMenu = false;
+            this.locationError = null;
+
+            if (!navigator.geolocation) {
+                this.locationError = 'Geolocation is not supported by your browser.';
+                return;
+            }
+
+            if (window.isSecureContext === false) {
+                this.locationError = 'Sharing your location requires a secure HTTPS connection.';
+                return;
+            }
+
+            this.locatingLocation = true;
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    this.locatingLocation = false;
+                    const lat = Number(position.coords.latitude.toFixed(4));
+                    const lng = Number(position.coords.longitude.toFixed(4));
+                    const acc = position.coords.accuracy !== null && position.coords.accuracy !== undefined
+                        ? Number(position.coords.accuracy.toFixed(2))
+                        : null;
+
+                    this.pendingLocation = {
+                        latitude: lat,
+                        longitude: lng,
+                        location_label: 'My location',
+                        location_accuracy: acc,
+                        source: 'current',
+                    };
+                },
+                (err) => {
+                    this.locatingLocation = false;
+                    if (err.code === 1) {
+                        this.locationError = 'Location permission was denied. Enable location access in your browser settings to share your location.';
+                    } else if (err.code === 2) {
+                        this.locationError = 'Unable to determine your current location. Please try again.';
+                    } else if (err.code === 3) {
+                        this.locationError = 'Location request timed out. Please try again.';
+                    } else {
+                        this.locationError = 'Unable to access your location. Please try again.';
+                    }
+                },
+                { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+            );
+        },
+
+        selectEventLocation() {
+            this.showLocationMenu = false;
+            this.locationError = null;
+            if (!this.eventLocation) return;
+
+            this.pendingLocation = {
+                latitude: this.eventLocation.latitude,
+                longitude: this.eventLocation.longitude,
+                location_label: this.eventLocation.label || 'Event venue',
+                location_accuracy: null,
+                source: 'event',
+            };
+        },
+
+        clearLocation() {
+            this.pendingLocation = null;
+            this.locationError = null;
+        },
+
         /* ── Textarea auto-grow ────────────────────── */
         growTA() {
             const ta = this.$refs.ta;
@@ -1121,10 +1389,22 @@ function chatApp() {
             const formData = new FormData();
             formData.append('message', this.draft);
             if (this.attachmentFile) formData.append('attachment', this.attachmentFile);
+            if (this.pendingLocation) {
+                formData.append('latitude', String(this.pendingLocation.latitude));
+                formData.append('longitude', String(this.pendingLocation.longitude));
+                if (this.pendingLocation.location_label) {
+                    formData.append('location_label', this.pendingLocation.location_label);
+                }
+                if (this.pendingLocation.location_accuracy !== null && this.pendingLocation.location_accuracy !== undefined) {
+                    formData.append('location_accuracy', String(this.pendingLocation.location_accuracy));
+                }
+            }
 
             const savedDraft = this.draft;
+            const savedLocation = this.pendingLocation;
             this.draft   = '';
             this.sending = true;
+            this.locationError = null;
 
             /* Reset textarea height */
             if (this.$refs.ta) {
@@ -1147,31 +1427,70 @@ function chatApp() {
 
                 if (data.success) {
                     this.clearAttachment();
+                    this.clearLocation();
                     if (!this.messages.find(m => m.id === data.message.id)) {
                         this.messages.push({
-                            id:              data.message.id,
-                            message:         data.message.message,
-                            user_id:         this.authId,
+                            id:                data.message.id,
+                            message:           data.message.message,
+                            user_id:           this.authId,
                             is_system_message: false,
-                            created_at:      data.message.created_at,
-                            formatted_time:  data.message.formatted_time || 'Just now',
-                            sender:          data.message.sender ?? null,
-                            attachment_url:  data.message.attachment_url  ?? null,
-                            attachment_type: data.message.attachment_type ?? null,
+                            created_at:        data.message.created_at,
+                            deleted_at:        null,
+                            formatted_time:    data.message.formatted_time || 'Just now',
+                            sender:            data.message.sender ?? null,
+                            attachment_url:    data.message.attachment_url  ?? null,
+                            attachment_type:   data.message.attachment_type ?? null,
+                            latitude:          data.message.latitude ?? null,
+                            longitude:         data.message.longitude ?? null,
+                            location_label:    data.message.location_label ?? null,
+                            location_accuracy: data.message.location_accuracy ?? null,
+                            map_url:           data.message.map_url ?? null,
                         });
                         this.scrollBottom();
-                        this.updateSidebar({ conversation_id: this.conversationId, message: savedDraft }, false);
+                        this.updateSidebar({
+                            conversation_id: this.conversationId,
+                            message: data.message.message || savedDraft,
+                            latitude: data.message.latitude ?? null,
+                            longitude: data.message.longitude ?? null,
+                        }, false);
                     }
                 } else {
-                    alert(data.error || 'Failed to send the message. Please try again.');
+                    this.locationError = data.error || 'Failed to send the message. Please try again.';
                     this.draft = savedDraft;
+                    this.pendingLocation = savedLocation;
                 }
             } catch (err) {
                 console.error('[Chat] Send error:', err);
+                this.locationError = 'Failed to send the message. Please try again.';
                 this.draft = savedDraft;
+                this.pendingLocation = savedLocation;
             } finally {
                 this.sending = false;
                 this.$nextTick(() => this.$refs.ta?.focus());
+            }
+        },
+
+        async deleteMessage(msg) {
+            if (!msg?.id || !this.deleteRoute) return;
+            try {
+                const url = this.deleteRoute.replace(':id', msg.id);
+                const response = await fetch(url, {
+                    method: 'DELETE',
+                    headers: {
+                        'X-CSRF-TOKEN': this.csrfToken,
+                        'Accept': 'application/json',
+                        'X-Socket-ID': window.Echo?.socketId?.() ?? '',
+                    },
+                });
+                const data = await response.json();
+                if (data.success) {
+                    this.messages = this.messages.filter(m => m.id !== msg.id);
+                } else {
+                    this.locationError = data.error || 'Failed to delete message.';
+                }
+            } catch (err) {
+                console.error('[Chat] Delete error:', err);
+                this.locationError = 'Failed to delete message.';
             }
         },
 

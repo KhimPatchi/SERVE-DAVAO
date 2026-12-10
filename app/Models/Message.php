@@ -17,16 +17,23 @@ class Message extends Model
         'is_system_message',
         'attachment',
         'attachment_type',
+        'latitude',
+        'longitude',
+        'location_label',
+        'location_accuracy',
     ];
 
     protected $casts = [
         'is_system_message' => 'boolean',
+        'latitude' => 'float',
+        'longitude' => 'float',
+        'location_accuracy' => 'float',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
         'deleted_at' => 'datetime',
     ];
 
-    protected $appends = ['attachment_url', 'formatted_time'];
+    protected $appends = ['attachment_url', 'formatted_time', 'map_url'];
 
     // ... (relationships remain the same)
 
@@ -110,5 +117,17 @@ class Message extends Model
     public function getFormattedTimeAttribute(): string
     {
         return $this->created_at ? $this->created_at->diffForHumans() : 'Just now';
+    }
+
+    /**
+     * Get Google Maps link-out URL for a location message
+     */
+    public function getMapUrlAttribute(): ?string
+    {
+        if ($this->latitude === null || $this->longitude === null) {
+            return null;
+        }
+
+        return sprintf('https://www.google.com/maps?q=%s,%s', $this->latitude, $this->longitude);
     }
 }

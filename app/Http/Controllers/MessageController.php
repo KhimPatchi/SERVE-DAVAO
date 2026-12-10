@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Conversation;
 use App\Models\Message;
+use App\Events\MessageDeleted;
 use App\Events\MessageSent;
 use App\Services\CloudinaryService;
 use Illuminate\Http\Request;
@@ -42,10 +43,30 @@ class MessageController extends Controller
             $request->validate([
                 'message' => 'nullable|string|max:2000',
                 'attachment' => 'nullable|file|max:10240', // Max 10MB
+                'latitude' => 'nullable|numeric|between:-90,90',
+                'longitude' => 'nullable|numeric|between:-180,180',
+                'location_label' => 'nullable|string|max:150',
+                'location_accuracy' => 'nullable|numeric|min:0',
             ]);
-            
-            if (!$request->input('message') && !$request->hasFile('attachment')) {
-                return response()->json(['error' => 'Message or attachment is required'], 422);
+
+            $hasLat = $request->filled('latitude');
+            $hasLng = $request->filled('longitude');
+
+            if ($hasLat !== $hasLng) {
+                return response()->json([
+                    'error' => 'Both latitude and longitude are required together.',
+                    'details' => [
+                        'coordinates' => ['Both latitude and longitude must be provided together.'],
+                    ],
+                ], 422);
+            }
+
+            $hasLocation = $hasLat && $hasLng;
+            $hasMessage = $request->filled('message');
+            $hasAttachment = $request->hasFile('attachment');
+
+            if (!$hasMessage && !$hasAttachment && !$hasLocation) {
+                return response()->json(['error' => 'Message, attachment, or location is required'], 422);
             }
         } catch (\Illuminate\Validation\ValidationException $ve) {
             \Log::error('DEBUG: Message validation FAILED', ['errors' => $ve->errors()]);
@@ -69,12 +90,29 @@ class MessageController extends Controller
         }
 
         // Create message
+        $messageText = $hasMessage
+            ? $request->input('message')
+            : ($hasLocation ? '📍 Shared location' : '');
+
+        $latitude = $hasLocation ? round((float) $request->input('latitude'), 4) : null;
+        $longitude = $hasLocation ? round((float) $request->input('longitude'), 4) : null;
+        $locationLabel = $hasLocation && $request->filled('location_label')
+            ? trim((string) $request->input('location_label'))
+            : null;
+        $locationAccuracy = $hasLocation && $request->filled('location_accuracy')
+            ? round((float) $request->input('location_accuracy'), 2)
+            : null;
+
         try {
             $message = $conversation->messages()->create([
                 'user_id' => $user->id,
-                'message' => $request->input('message'),
+                'message' => $messageText,
                 'attachment' => $attachmentPath,
                 'attachment_type' => $attachmentType,
+                'latitude' => $latitude,
+                'longitude' => $longitude,
+                'location_label' => $locationLabel,
+                'location_accuracy' => $locationAccuracy,
             ]);
             
             \Log::info('DEBUG: Message created successfully', ['message_id' => $message->id]);
@@ -108,6 +146,11 @@ class MessageController extends Controller
                     ],
                     'attachment_url' => $message->attachment_url,
                     'attachment_type' => $message->attachment_type,
+                    'latitude' => $message->latitude,
+                    'longitude' => $message->longitude,
+                    'location_label' => $message->location_label,
+                    'location_accuracy' => $message->location_accuracy,
+                    'map_url' => $message->map_url,
                     'created_at' => $message->created_at->toISOString(),
                     'formatted_time' => $message->formatted_time,
                 ],
@@ -129,7 +172,16 @@ class MessageController extends Controller
             return response()->json(['error' => 'Unauthorized'], 403);
         }
 
+        $messageId = $message->id;
+        $conversationId = $message->conversation_id;
+
         $message->delete();
+
+        try {
+            broadcast(new MessageDeleted($messageId, $conversationId))->toOthers();
+        } catch (\Exception $be) {
+            \Log::warning('DEBUG: MessageDeleted broadcasting failed: ' . $be->getMessage());
+        }
 
         return response()->json(['success' => true]);
     }
