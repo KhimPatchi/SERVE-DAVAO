@@ -25,6 +25,7 @@
     <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-8">
         <form action="{{ route('polls.store') }}" method="POST" class="space-y-6" id="poll-form">
             @csrf
+            <input type="hidden" name="submission_token" value="{{ (string) Str::uuid() }}">
 
             {{-- Question / Title --}}
             <div>
@@ -96,9 +97,10 @@
             {{-- Submit --}}
             <div class="flex items-center justify-between pt-2">
                 <a href="{{ route('polls.index') }}" class="text-sm font-medium text-gray-500 hover:text-gray-800 transition-colors">Cancel</a>
-                <button type="submit"
+                <button type="submit" id="poll-submit-btn"
                     class="inline-flex items-center gap-2 bg-emerald-600 text-white px-8 py-3 rounded-xl font-semibold hover:bg-emerald-700 active:scale-95 transition-all shadow-lg hover:shadow-emerald-200 hover:-translate-y-0.5">
-                    <i class="bi bi-bar-chart-fill"></i> Publish Poll
+                    <i class="bi bi-bar-chart-fill"></i>
+                    <span id="poll-submit-label">Publish Poll</span>
                 </button>
             </div>
         </form>
@@ -140,6 +142,43 @@ function removeOption(btn) {
 function renumberOptions() {
     document.querySelectorAll('.option-number').forEach((el, i) => { el.textContent = i + 1; });
 }
+
+(function () {
+    const form = document.getElementById('poll-form');
+    const btn = document.getElementById('poll-submit-btn');
+    const label = document.getElementById('poll-submit-label');
+    if (!form || !btn) return;
+
+    form.addEventListener('submit', function (e) {
+        // Second submit while the first is in flight: cancel it.
+        if (form.dataset.submitting === '1') {
+            e.preventDefault();
+            return;
+        }
+
+        form.dataset.submitting = '1';
+        btn.disabled = true;
+        btn.setAttribute('aria-busy', 'true');
+        btn.classList.add('opacity-60', 'cursor-not-allowed');
+        if (label) label.textContent = 'Publishing…';
+    });
+
+    // If the browser restores this page from bfcache, unlock it and use a fresh token
+    // so a legitimate new poll can still be created.
+    window.addEventListener('pageshow', function (event) {
+        if (event.persisted) {
+            const token = form.querySelector('input[name="submission_token"]');
+            if (token && window.crypto?.randomUUID) {
+                token.value = window.crypto.randomUUID();
+            }
+        }
+        form.dataset.submitting = '0';
+        btn.disabled = false;
+        btn.removeAttribute('aria-busy');
+        btn.classList.remove('opacity-60', 'cursor-not-allowed');
+        if (label) label.textContent = 'Publish Poll';
+    });
+})();
 </script>
 @endsection
 

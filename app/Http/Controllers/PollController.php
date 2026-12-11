@@ -6,6 +6,7 @@ use App\Models\Poll;
 use App\Models\PollOption;
 use App\Models\PollVote;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class PollController extends Controller
@@ -55,28 +56,41 @@ class PollController extends Controller
         }
 
         $validated = $request->validate([
-            'title'       => 'required|string|max:255',
-            'description' => 'nullable|string|max:1000',
-            'closes_at'   => 'nullable|date|after:now',
-            'options'     => 'required|array|min:2|max:8',
-            'options.*'   => 'required|string|max:200',
+            'title'            => 'required|string|max:255',
+            'description'      => 'nullable|string|max:1000',
+            'closes_at'        => 'nullable|date|after:now',
+            'options'          => 'required|array|min:2|max:8',
+            'options.*'        => 'required|string|max:200',
+            'submission_token' => 'required|string|max:64',
         ]);
 
-        DB::transaction(function () use ($validated) {
-            $poll = Poll::create([
-                'user_id'     => auth()->id(),
-                'title'       => $validated['title'],
-                'description' => $validated['description'] ?? null,
-                'closes_at'   => $validated['closes_at'] ?? null,
-                'status'      => 'active',
-            ]);
+        $cacheKey = 'poll-submit:' . auth()->id() . ':' . $validated['submission_token'];
 
-            foreach ($validated['options'] as $label) {
-                if (trim($label) !== '') {
-                    $poll->options()->create(['label' => trim($label)]);
+        if (! Cache::add($cacheKey, true, 600)) {
+            return redirect()->route('polls.index')
+                ->with('error', 'This poll was already submitted.');
+        }
+
+        try {
+            DB::transaction(function () use ($validated) {
+                $poll = Poll::create([
+                    'user_id'     => auth()->id(),
+                    'title'       => $validated['title'],
+                    'description' => $validated['description'] ?? null,
+                    'closes_at'   => $validated['closes_at'] ?? null,
+                    'status'      => 'active',
+                ]);
+
+                foreach ($validated['options'] as $label) {
+                    if (trim($label) !== '') {
+                        $poll->options()->create(['label' => trim($label)]);
+                    }
                 }
-            }
-        });
+            });
+        } catch (\Throwable $e) {
+            Cache::forget($cacheKey);
+            throw $e;
+        }
 
         return redirect()->route('polls.index')
             ->with('success', 'Poll created! Volunteers can now vote.');
