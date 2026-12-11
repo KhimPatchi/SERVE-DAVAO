@@ -14,17 +14,24 @@ class PollController extends Controller
     public function index(Request $request)
     {
         $tab = $request->query('tab') === 'history' ? 'history' : 'active';
+        $userId = auth()->id();
 
         $base = Poll::with(['organizer', 'options', 'votes']);
 
         $polls = $tab === 'history'
-            ? $base->closed()->orderByDesc('closes_at')->orderByDesc('updated_at')
+            ? $base->closed()
+                    ->whereHas('votes', fn ($q) => $q->where('user_id', $userId))
+                    ->orderByDesc('closes_at')
+                    ->orderByDesc('updated_at')
                     ->paginate(10)->withQueryString()
-            : $base->active()->orderByDesc('created_at')
+            : $base->active()
+                    ->orderByDesc('created_at')
                     ->paginate(10)->withQueryString();
 
         $activeCount  = Poll::active()->count();
-        $historyCount = Poll::closed()->count();
+        $historyCount = Poll::closed()
+            ->whereHas('votes', fn ($q) => $q->where('user_id', $userId))
+            ->count();
 
         return view('polls.index', compact('polls', 'tab', 'activeCount', 'historyCount'));
     }

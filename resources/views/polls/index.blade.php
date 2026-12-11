@@ -66,9 +66,6 @@
                     // votes collection is already eager-loaded, so no extra query:
                     $userVote      = $poll->votes->firstWhere('user_id', $userId);
                     $hasVoted      = $userVote !== null;
-                    $votedOption   = $hasVoted
-                        ? $poll->options->firstWhere('id', $userVote->poll_option_id)
-                        : null;
                     $endedAt       = $poll->closes_at ?? $poll->updated_at;
                     $sortedOptions = $poll->options->sortByDesc('votes');
                     $leadOption    = $sortedOptions->first();
@@ -122,17 +119,6 @@
                             </div>
                         </div>
 
-                        {{-- Voter's own previous choice --}}
-                        <div>
-                            @if($hasVoted)
-                                <p class="text-sm font-semibold text-emerald-700">
-                                    Your vote: {{ $votedOption->label ?? '—' }}
-                                </p>
-                            @else
-                                <p class="text-sm text-gray-400">You did not vote on this poll.</p>
-                            @endif
-                        </div>
-
                         {{-- Final results (all options sorted by votes desc) --}}
                         <div class="space-y-2.5">
                             @foreach($sortedOptions as $option)
@@ -147,7 +133,8 @@
                                 <div class="relative flex items-center justify-between gap-2">
                                     <span class="text-sm font-medium text-gray-800 flex items-center gap-1.5 min-w-0">
                                         @if($isMyVote)
-                                            <i class="bi bi-check-circle-fill text-emerald-600 text-sm flex-shrink-0"></i>
+                                            <i class="bi bi-check-circle-fill text-emerald-600 text-sm flex-shrink-0" aria-hidden="true"></i>
+                                            <span class="sr-only">Your vote</span>
                                         @endif
                                         @if($isLeader)
                                             <i class="bi bi-trophy-fill text-amber-400 text-sm flex-shrink-0"></i>
@@ -270,8 +257,8 @@
                 <div class="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
                     <i class="bi bi-clock-history text-3xl text-gray-400"></i>
                 </div>
-                <h3 class="text-xl font-bold text-gray-900">No ended polls yet.</h3>
-                <p class="text-gray-500 text-sm mt-2 max-w-sm mx-auto">Closed and expired polls will appear here along with final results and your vote history.</p>
+                <h3 class="text-xl font-bold text-gray-900">You haven't voted on any polls yet.</h3>
+                <p class="text-gray-500 text-sm mt-2 max-w-sm mx-auto">Polls you vote on will appear here after they end.</p>
             </div>
         @else
             <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-16 text-center">

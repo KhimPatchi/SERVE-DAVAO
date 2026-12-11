@@ -45,7 +45,12 @@ function makePoll(User $organizer, array $attrs = [], array $optionLabels = ['Op
 it('1. shows active poll on GET /polls and excludes it from ?tab=history', function () {
     $organizer = makeOrganizer();
     $viewer = User::factory()->create();
-    makePoll($organizer, ['title' => 'Active Cleanup Poll']);
+    $poll = makePoll($organizer, ['title' => 'Active Cleanup Poll']);
+
+    // Even if the viewer voted on it, an active poll stays out of History
+    $this->actingAs($viewer)
+        ->postJson(route('polls.vote', $poll), ['option_id' => $poll->options->first()->id])
+        ->assertOk();
 
     $this->actingAs($viewer)
         ->get(route('polls.index'))
@@ -56,16 +61,19 @@ it('1. shows active poll on GET /polls and excludes it from ?tab=history', funct
         ->get(route('polls.index', ['tab' => 'history']))
         ->assertOk()
         ->assertDontSee('Active Cleanup Poll')
-        ->assertSee('No ended polls yet.');
+        ->assertSee("You haven't voted on any polls yet.", false);
 });
 
-it('2. shows status=closed poll on ?tab=history and excludes it from default tab', function () {
+it('2. shows status=closed poll the viewer voted on in ?tab=history and excludes it from default tab', function () {
     $organizer = makeOrganizer();
     $viewer = User::factory()->create();
-    makePoll($organizer, [
-        'title' => 'Manually Closed Poll',
-        'status' => 'closed',
-    ]);
+    $poll = makePoll($organizer, ['title' => 'Manually Closed Poll']);
+
+    $this->actingAs($viewer)
+        ->postJson(route('polls.vote', $poll), ['option_id' => $poll->options->first()->id])
+        ->assertOk();
+
+    $poll->update(['status' => 'closed']);
 
     $this->actingAs($viewer)
         ->get(route('polls.index'))
@@ -79,14 +87,16 @@ it('2. shows status=closed poll on ?tab=history and excludes it from default tab
         ->assertSee('Manually Closed Poll');
 });
 
-it('3. shows active poll with past closes_at on ?tab=history and excludes it from default tab', function () {
+it('3. shows active poll with past closes_at the viewer voted on in ?tab=history and excludes it from default tab', function () {
     $organizer = makeOrganizer();
     $viewer = User::factory()->create();
-    makePoll($organizer, [
-        'title' => 'Deadline Expired Poll',
-        'status' => 'active',
-        'closes_at' => now()->subMinute(),
-    ]);
+    $poll = makePoll($organizer, ['title' => 'Deadline Expired Poll']);
+
+    $this->actingAs($viewer)
+        ->postJson(route('polls.vote', $poll), ['option_id' => $poll->options->first()->id])
+        ->assertOk();
+
+    $poll->update(['closes_at' => now()->subMinute()]);
 
     $this->actingAs($viewer)
         ->get(route('polls.index'))
@@ -105,10 +115,13 @@ it('4. displays organizer name, avatar_url, and posted text on ?tab=history', fu
         'avatar' => 'avatars/organizer-lead.png',
     ]);
     $viewer = User::factory()->create();
-    makePoll($organizer, [
-        'title' => 'Ended Food Drive Poll',
-        'status' => 'closed',
-    ]);
+    $poll = makePoll($organizer, ['title' => 'Ended Food Drive Poll']);
+
+    $this->actingAs($viewer)
+        ->postJson(route('polls.vote', $poll), ['option_id' => $poll->options->first()->id])
+        ->assertOk();
+
+    $poll->update(['status' => 'closed']);
 
     $this->actingAs($viewer)
         ->get(route('polls.index', ['tab' => 'history']))
@@ -118,30 +131,38 @@ it('4. displays organizer name, avatar_url, and posted text on ?tab=history', fu
         ->assertSee('posted');
 });
 
-it('5. displays accurate Active and History counts in tab labels', function () {
+it('5. displays accurate Active and personal History counts in tab labels', function () {
     $organizer = makeOrganizer();
     $viewer = User::factory()->create();
 
-    makePoll($organizer, ['title' => 'Active 1']);
+    $active1 = makePoll($organizer, ['title' => 'Active 1']);
     makePoll($organizer, ['title' => 'Active 2', 'closes_at' => now()->addHour()]);
-    makePoll($organizer, ['title' => 'Closed 1', 'status' => 'closed']);
-    makePoll($organizer, ['title' => 'Expired 1', 'status' => 'active', 'closes_at' => now()->subMinutes(5)]);
-    makePoll($organizer, ['title' => 'Closed 2', 'status' => 'closed']);
+    $closed1 = makePoll($organizer, ['title' => 'Closed 1']);
+    $expired1 = makePoll($organizer, ['title' => 'Expired 1']);
+    makePoll($organizer, ['title' => 'Closed Unvoted', 'status' => 'closed']);
+
+    // Viewer votes on active1 (should NOT count in History), closed1, and expired1
+    $this->actingAs($viewer)->postJson(route('polls.vote', $active1), ['option_id' => $active1->options->first()->id])->assertOk();
+    $this->actingAs($viewer)->postJson(route('polls.vote', $closed1), ['option_id' => $closed1->options->first()->id])->assertOk();
+    $this->actingAs($viewer)->postJson(route('polls.vote', $expired1), ['option_id' => $expired1->options->first()->id])->assertOk();
+
+    $closed1->update(['status' => 'closed']);
+    $expired1->update(['closes_at' => now()->subMinutes(5)]);
 
     $this->actingAs($viewer)
         ->get(route('polls.index'))
         ->assertOk()
         ->assertSee('Active (2)')
-        ->assertSee('History (3)');
+        ->assertSee('History (2)');
 
     $this->actingAs($viewer)
         ->get(route('polls.index', ['tab' => 'history']))
         ->assertOk()
         ->assertSee('Active (2)')
-        ->assertSee('History (3)');
+        ->assertSee('History (2)');
 });
 
-it('6. shows voter their own previous choice after organizer closes the poll', function () {
+it('6. highlights voter choice in History results without duplicate standalone Your vote line', function () {
     $organizer = makeOrganizer();
     $voter = User::factory()->create();
     $poll = makePoll($organizer, ['title' => 'Tree Planting Site'], ['Mt. Apo', 'Talomo']);
@@ -160,10 +181,13 @@ it('6. shows voter their own previous choice after organizer closes the poll', f
     $this->actingAs($voter)
         ->get(route('polls.index', ['tab' => 'history']))
         ->assertOk()
-        ->assertSee('Your vote: Talomo');
+        ->assertSee('Talomo')
+        ->assertSee('bi-check-circle-fill', false)
+        ->assertSee('border-emerald-300', false)
+        ->assertDontSee('Your vote:');
 });
 
-it('7. shows non-voter message without exposing other voters or Your vote', function () {
+it('7. excludes ended polls the user did not vote on and shows personal empty state', function () {
     $organizer = makeOrganizer();
     $voter = User::factory()->create(['name' => 'Secret Voter Name']);
     $nonVoter = User::factory()->create();
@@ -176,17 +200,30 @@ it('7. shows non-voter message without exposing other voters or Your vote', func
 
     $poll->update(['status' => 'closed']);
 
+    // a & b) Non-voter does not see the ended poll and sees the personal empty state
     $this->actingAs($nonVoter)
         ->get(route('polls.index', ['tab' => 'history']))
         ->assertOk()
-        ->assertSee('You did not vote on this poll.')
-        ->assertDontSee('Your vote')
+        ->assertDontSee('Cleanup Day')
+        ->assertSee("You haven't voted on any polls yet.", false)
+        ->assertSee('Polls you vote on will appear here after they end.')
+        ->assertDontSee('Your vote:')
         ->assertDontSee('Secret Voter Name');
+
+    // c) Voter does see the ended poll in their History
+    $this->actingAs($voter)
+        ->get(route('polls.index', ['tab' => 'history']))
+        ->assertOk()
+        ->assertSee('Cleanup Day')
+        ->assertSee('Saturday')
+        ->assertSee('bi-check-circle-fill', false)
+        ->assertSee('border-emerald-300', false)
+        ->assertDontSee('Your vote:');
 });
 
-it('8. shows and highlights user vote in History even when option is outside the top 3', function () {
+it('8. shows and highlights user vote in History even when option is outside the top 3 without duplicate line', function () {
     $organizer = makeOrganizer();
-    $voters = User::factory()->count(10)->create();
+    $voters = User::factory()->count(9)->create();
     $tailVoter = User::factory()->create();
 
     $poll = makePoll(
@@ -215,24 +252,26 @@ it('8. shows and highlights user vote in History even when option is outside the
 
     $poll->update(['status' => 'closed']);
 
-    $response = $this->actingAs($tailVoter)
+    $this->actingAs($tailVoter)
         ->get(route('polls.index', ['tab' => 'history']))
-        ->assertOk();
-
-    $response->assertSee('Your vote: Fifth Choice')
+        ->assertOk()
         ->assertSee('Fifth Choice')
         ->assertSee('Fourth Choice')
-        ->assertSee('bi-check-circle-fill', false);
+        ->assertSee('bi-check-circle-fill', false)
+        ->assertSee('border-emerald-300', false)
+        ->assertDontSee('Your vote:');
 });
 
 it('9. reopening a deadline-expired poll clears closes_at and returns it to Active tab', function () {
     $organizer = makeOrganizer();
     $viewer = User::factory()->create();
-    $poll = makePoll($organizer, [
-        'title' => 'Reopenable Expired Poll',
-        'status' => 'active',
-        'closes_at' => now()->subMinutes(10),
-    ]);
+    $poll = makePoll($organizer, ['title' => 'Reopenable Expired Poll']);
+
+    $this->actingAs($viewer)
+        ->postJson(route('polls.vote', $poll), ['option_id' => $poll->options->first()->id])
+        ->assertOk();
+
+    $poll->update(['closes_at' => now()->subMinutes(10)]);
 
     $this->actingAs($organizer)
         ->putJson(route('polls.status', $poll), ['status' => 'active'])
@@ -289,10 +328,11 @@ it('12. preserves ?tab=history query string in pagination links', function () {
     $viewer = User::factory()->create();
 
     for ($i = 1; $i <= 11; $i++) {
-        makePoll($organizer, [
-            'title' => "Ended Poll {$i}",
-            'status' => 'closed',
-        ]);
+        $poll = makePoll($organizer, ['title' => "Ended Poll {$i}"]);
+        $this->actingAs($viewer)
+            ->postJson(route('polls.vote', $poll), ['option_id' => $poll->options->first()->id])
+            ->assertOk();
+        $poll->update(['status' => 'closed']);
     }
 
     $response = $this->actingAs($viewer)
@@ -300,4 +340,41 @@ it('12. preserves ?tab=history query string in pagination links', function () {
         ->assertOk();
 
     $response->assertSee('tab=history&amp;page=2', false);
+});
+
+it('13. isolates personal History per user so A sees only A voted polls and B sees only B voted polls', function () {
+    $organizer = makeOrganizer();
+    $userA = User::factory()->create(['name' => 'Voter Alpha']);
+    $userB = User::factory()->create(['name' => 'Voter Bravo']);
+
+    $pollA = makePoll($organizer, ['title' => 'Poll Alpha Only'], ['Alpha Option 1', 'Alpha Option 2']);
+    $pollB = makePoll($organizer, ['title' => 'Poll Bravo Only'], ['Bravo Option 1', 'Bravo Option 2']);
+
+    $this->actingAs($userA)
+        ->postJson(route('polls.vote', $pollA), ['option_id' => $pollA->options->first()->id])
+        ->assertOk();
+    $this->actingAs($userB)
+        ->postJson(route('polls.vote', $pollB), ['option_id' => $pollB->options->last()->id])
+        ->assertOk();
+
+    $pollA->update(['status' => 'closed']);
+    $pollB->update(['status' => 'closed']);
+
+    $this->actingAs($userA)
+        ->get(route('polls.index', ['tab' => 'history']))
+        ->assertOk()
+        ->assertSee('History (1)')
+        ->assertSee('Poll Alpha Only')
+        ->assertSee('Alpha Option 1')
+        ->assertDontSee('Poll Bravo Only')
+        ->assertDontSee('Voter Bravo');
+
+    $this->actingAs($userB)
+        ->get(route('polls.index', ['tab' => 'history']))
+        ->assertOk()
+        ->assertSee('History (1)')
+        ->assertSee('Poll Bravo Only')
+        ->assertSee('Bravo Option 2')
+        ->assertDontSee('Poll Alpha Only')
+        ->assertDontSee('Voter Alpha');
 });
