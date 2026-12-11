@@ -198,6 +198,7 @@
      data-send-route="{{ isset($activeConversation) ? route('messages.send', ':id') : '' }}"
      data-all-messages-route="{{ isset($activeConversation) ? route('messages.all-messages', ':id') : '' }}"
      data-delete-route="{{ isset($activeConversation) ? route('messages.delete', ':id') : '' }}"
+     data-approximate-location-route="{{ route('messages.approximate-location') }}"
      data-event-location="{{ json_encode($eventLocationPayload) }}"
      data-csrf="{{ csrf_token() }}">
 
@@ -609,15 +610,44 @@
                     <i class="bi bi-exclamation-triangle-fill text-sm mt-0.5 shrink-0"></i>
                     <div class="flex-1 min-w-0">
                         <p class="text-xs font-medium" x-text="locationError"></p>
-                        <button x-show="offerManualFallback"
-                                type="button"
-                                @click="openManualLocation()"
-                                class="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-red-200 hover:bg-red-100/60 text-red-700 text-[11px] font-semibold transition-colors">
-                            <i class="bi bi-pencil-square text-[11px]"></i>
-                            Enter location manually
-                        </button>
+                        <div x-show="offerManualFallback || offerApproximateFallback || locationHelpKind" class="flex flex-wrap items-center gap-2 mt-1.5">
+                            <button x-show="offerApproximateFallback"
+                                    type="button"
+                                    @click="useApproximateLocation()"
+                                    :disabled="loadingApproximateLocation"
+                                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-red-200 hover:bg-red-100/60 text-red-700 text-[11px] font-semibold transition-colors disabled:opacity-60">
+                                <i x-show="!loadingApproximateLocation" class="bi bi-broadcast text-[11px]"></i>
+                                <span x-show="loadingApproximateLocation"
+                                      class="spin-icon w-3 h-3 border-2 border-red-200 border-t-red-600 rounded-full inline-block"></span>
+                                <span x-text="loadingApproximateLocation ? 'Locating…' : 'Use approximate location'"></span>
+                            </button>
+                            <button x-show="offerManualFallback"
+                                    type="button"
+                                    @click="openManualLocation()"
+                                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-red-200 hover:bg-red-100/60 text-red-700 text-[11px] font-semibold transition-colors">
+                                <i class="bi bi-pencil-square text-[11px]"></i>
+                                Enter location manually
+                            </button>
+                            <button x-show="locationHelpKind === 'full'"
+                                    type="button"
+                                    @click="openLocationHelp('full')"
+                                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-red-200 hover:bg-red-100/60 text-red-700 text-[11px] font-semibold transition-colors">
+                                <i class="bi bi-question-circle text-[11px]"></i>
+                                How to fix this
+                            </button>
+                            <button x-show="locationHelpKind === 'permission'"
+                                    type="button"
+                                    @click="openLocationHelp('permission')"
+                                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-red-200 hover:bg-red-100/60 text-red-700 text-[11px] font-semibold transition-colors">
+                                <i class="bi bi-shield-lock text-[11px]"></i>
+                                How to allow location
+                            </button>
+                        </div>
+                        <p x-show="offerApproximateFallback" class="mt-1.5 text-[10px] text-red-600/90">
+                            Privacy note: Approximate location sends your IP address to ip-api.com and may be inaccurate on a VPN.
+                        </p>
                     </div>
-                    <button type="button" @click="locationError = null; offerManualFallback = false"
+                    <button type="button" @click="locationError = null; offerManualFallback = false; offerApproximateFallback = false; locationHelpKind = null"
                             class="w-6 h-6 rounded-full hover:bg-red-100 text-red-500 flex items-center justify-center shrink-0">
                         <i class="bi bi-x text-sm font-bold"></i>
                     </button>
@@ -685,9 +715,11 @@
                         <p class="text-[11px] text-slate-600"
                            x-text="pendingLocation && pendingLocation.source === 'current'
                                ? 'Share my current location with this conversation'
-                               : (pendingLocation && pendingLocation.source === 'manual'
-                                   ? 'Manual pinned location'
-                                   : 'Event venue location')"></p>
+                               : (pendingLocation && pendingLocation.source === 'approximate'
+                                   ? 'Approximate location (based on network)'
+                                   : (pendingLocation && pendingLocation.source === 'manual'
+                                       ? 'Manual pinned location'
+                                       : 'Event venue location'))"></p>
                         <p class="text-[10px] text-slate-500 mt-0.5"
                            x-text="pendingLocation
                                ? (Number(pendingLocation.latitude).toFixed(4) + ', ' + Number(pendingLocation.longitude).toFixed(4)
@@ -934,6 +966,140 @@
               </div>
          </div>
     </div>
+
+    {{-- ── Location Troubleshooting Help Modal ── --}}
+    <div x-cloak x-show="showLocationHelpModal"
+         @keydown.escape.window="if (showLocationHelpModal) closeLocationHelp()"
+         @click.self="closeLocationHelp()"
+         class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[110] flex items-center justify-center p-4"
+         x-transition:enter="transition ease-out duration-200"
+         x-transition:enter-start="opacity-0"
+         x-transition:enter-end="opacity-100"
+         x-transition:leave="transition ease-in duration-150"
+         x-transition:leave-start="opacity-100"
+         x-transition:leave-end="opacity-0">
+
+        <div x-ref="locationHelpDialog"
+             role="dialog"
+             aria-modal="true"
+             aria-labelledby="location-help-modal-title"
+             tabindex="-1"
+             @keydown.tab="trapLocationHelpFocus($event)"
+             class="w-full max-w-2xl max-h-[90vh] bg-white rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden flex flex-col focus:outline-none"
+             x-transition:enter="transition ease-out duration-200"
+             x-transition:enter-start="opacity-0 scale-95 translate-y-2"
+             x-transition:enter-end="opacity-100 scale-100 translate-y-0"
+             x-transition:leave="transition ease-in duration-150"
+             x-transition:leave-start="opacity-100 scale-100 translate-y-0"
+             x-transition:leave-end="opacity-0 scale-95 translate-y-2">
+
+            {{-- Header --}}
+            <div class="flex items-center justify-between gap-3 px-6 py-4 border-b border-slate-100 bg-slate-50/70 shrink-0">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+                        <i class="bi bi-geo-alt-fill text-sm"></i>
+                    </span>
+                    <h3 id="location-help-modal-title" class="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight truncate">
+                        <span x-show="locationHelpMode !== 'permission'">{{ config('location_help.title') }}</span>
+                        <span x-show="locationHelpMode === 'permission'">{{ config('location_help.permission_title') }}</span>
+                    </h3>
+                </div>
+                <button type="button"
+                        @click="closeLocationHelp()"
+                        aria-label="Close location help modal"
+                        class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors shrink-0 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <i class="bi bi-x text-lg font-bold"></i>
+                </button>
+            </div>
+
+            {{-- Body --}}
+            <div class="px-6 py-5 overflow-y-auto chat-scroll space-y-4">
+                {{-- Permission-denied browser-only view (err.code === 1) --}}
+                <div x-show="locationHelpMode === 'permission'" class="space-y-3">
+                    @include('help.partials.location-steps', ['mode' => 'permission'])
+
+                    <div class="pt-1">
+                        <button type="button"
+                                @click="locationHelpMode = 'full'"
+                                class="text-xs font-semibold text-emerald-700 hover:text-emerald-800 underline underline-offset-2 focus:outline-none focus:ring-2 focus:ring-emerald-500 rounded">
+                            Still blocked or timing out? View OS-specific troubleshooting steps
+                        </button>
+                    </div>
+                </div>
+
+                {{-- Full OS-specific troubleshooting view (err.code === 2 or 3) --}}
+                <div x-show="locationHelpMode !== 'permission'" class="space-y-4">
+                    <div role="tablist" aria-label="Operating system" class="flex flex-wrap items-center gap-2">
+                        @foreach (config('location_help.oses') as $osKey => $osData)
+                            <button type="button"
+                                    role="tab"
+                                    id="loc-tab-{{ $osKey }}"
+                                    aria-controls="loc-panel-{{ $osKey }}"
+                                    :aria-selected="locationHelpOs === '{{ $osKey }}' ? 'true' : 'false'"
+                                    :tabindex="locationHelpOs === '{{ $osKey }}' ? 0 : -1"
+                                    @click="locationHelpOs = '{{ $osKey }}'"
+                                    @keydown.arrow-right.prevent="cycleLocationHelpOs(1)"
+                                    @keydown.arrow-left.prevent="cycleLocationHelpOs(-1)"
+                                    @keydown.home.prevent="focusLocationHelpOs('windows')"
+                                    @keydown.end.prevent="focusLocationHelpOs('ios')"
+                                    :class="locationHelpOs === '{{ $osKey }}'
+                                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'"
+                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                                <i class="bi {{ $osData['icon'] }}"></i>
+                                <span>{{ $osData['label'] }}</span>
+                            </button>
+                        @endforeach
+                    </div>
+
+                    @foreach (config('location_help.oses') as $osKey => $osData)
+                        <div role="tabpanel"
+                             id="loc-panel-{{ $osKey }}"
+                             aria-labelledby="loc-tab-{{ $osKey }}"
+                             tabindex="0"
+                             x-show="locationHelpOs === '{{ $osKey }}'"
+                             class="focus:outline-none">
+                            @include('help.partials.location-steps', [
+                                'mode' => 'os',
+                                'osKey' => $osKey,
+                                'osData' => $osData,
+                            ])
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+
+            {{-- Footer --}}
+            <div class="px-6 py-4 bg-slate-50 border-t border-slate-200/80 space-y-3 shrink-0">
+                <p class="text-xs font-medium text-slate-700">
+                    {{ config('location_help.footer_note') }}
+                </p>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button"
+                                @click="closeLocationHelp(); openManualLocation();"
+                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                            <i class="bi bi-pencil-square"></i>
+                            Enter location manually
+                        </button>
+                        <button type="button"
+                                @click="copyLocationDiagnostics()"
+                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                            <i class="bi" :class="diagnosticsCopyStatus === 'copied' ? 'bi-check2 text-emerald-600' : 'bi-clipboard'"></i>
+                            <span x-text="diagnosticsCopyStatus === 'copied' ? 'Copied!' : (diagnosticsCopyStatus === 'failed' ? 'Copy failed' : 'Copy troubleshooting info')"></span>
+                        </button>
+                    </div>
+                    <a href="{{ route('help.share-location') }}"
+                       target="_blank"
+                       rel="noopener noreferrer"
+                       class="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800 underline underline-offset-2 focus:outline-none focus:ring-2 focus:ring-emerald-500 rounded">
+                        Open full guide
+                        <i class="bi bi-box-arrow-up-right text-[11px]"></i>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
 </div>
 
 <script>
@@ -954,17 +1120,28 @@ function chatApp() {
         attachmentSizeLabel: '',
 
         /* Location state */
-        showLocationMenu:    false,
-        locatingLocation:    false,
-        locationError:       null,
-        offerManualFallback: false,
-        showManualLocation:  false,
-        manualLat:           '',
-        manualLng:           '',
-        manualLabel:         'Pinned location',
-        manualLocationError: null,
-        pendingLocation:     null,
-        eventLocation:       null,
+        showLocationMenu:           false,
+        locatingLocation:           false,
+        locationError:              null,
+        offerManualFallback:        false,
+        offerApproximateFallback:   false,
+        loadingApproximateLocation: false,
+        locationHelpKind:           null,
+        showLocationHelpModal:      false,
+        locationHelpMode:           'full',
+        locationHelpOs:             'windows',
+        lastLocationErrorCode:      null,
+        lastLocationErrorMessage:   null,
+        diagnosticsCopyStatus:      null,
+        _locationHelpPrevFocus:     null,
+        _diagnosticsCopyTimer:      null,
+        showManualLocation:         false,
+        manualLat:                  '',
+        manualLng:                  '',
+        manualLabel:                'Pinned location',
+        manualLocationError:        null,
+        pendingLocation:            null,
+        eventLocation:              null,
 
         /* Datepicker state */
         showDatePickerModal: false,
@@ -974,13 +1151,14 @@ function chatApp() {
         highlightedMessageId: null,
 
         /* Internal */
-        conversationId:    null,
-        authId:            null,
-        csrfToken:         null,
-        sendRoute:         null,
-        allMessagesRoute:  null,
-        deleteRoute:       null,
-        seenIds:           new Set(),
+        conversationId:           null,
+        authId:                   null,
+        csrfToken:                null,
+        sendRoute:                null,
+        allMessagesRoute:         null,
+        deleteRoute:              null,
+        approximateLocationRoute: null,
+        seenIds:                  new Set(),
 
         /* ── Helpers ───────────────────────────────── */
         isMine(msg)      { return parseInt(msg.user_id) === parseInt(this.authId); },
@@ -1215,6 +1393,7 @@ function chatApp() {
             this.sendRoute       = root.dataset.sendRoute;
             this.allMessagesRoute = root.dataset.allMessagesRoute;
             this.deleteRoute     = root.dataset.deleteRoute;
+            this.approximateLocationRoute = root.dataset.approximateLocationRoute;
             this.eventLocation   = root.dataset.eventLocation ? JSON.parse(root.dataset.eventLocation) : null;
 
             window.addEventListener('online-users-updated', (e) => {
@@ -1401,12 +1580,169 @@ function chatApp() {
         },
 
         /* ── Location handling ─────────────────────── */
+        detectLocationOs() {
+            const primary = (
+                navigator.userAgentData?.platform ||
+                navigator.platform ||
+                navigator.userAgent ||
+                ''
+            ).toLowerCase();
+            const ua = (navigator.userAgent || '').toLowerCase();
+
+            if (primary.includes('android') || ua.includes('android')) return 'android';
+            if (
+                primary.includes('iphone') ||
+                primary.includes('ipad') ||
+                primary.includes('ipod') ||
+                primary.includes('ios') ||
+                ua.includes('iphone') ||
+                ua.includes('ipad') ||
+                (primary.includes('mac') && navigator.maxTouchPoints > 1)
+            ) {
+                return 'ios';
+            }
+            if (primary.includes('mac')) return 'macos';
+            if (primary.includes('win')) return 'windows';
+            return 'windows';
+        },
+
+        openLocationHelp(mode = 'full') {
+            this._locationHelpPrevFocus = document.activeElement;
+            this.locationHelpMode = mode === 'permission' ? 'permission' : 'full';
+            this.locationHelpOs = this.detectLocationOs();
+            this.diagnosticsCopyStatus = null;
+            this.showLocationHelpModal = true;
+            this.$nextTick(() => {
+                const focusables = this.getLocationHelpFocusableElements();
+                if (focusables.length) {
+                    focusables[0].focus();
+                } else {
+                    this.$refs.locationHelpDialog?.focus();
+                }
+            });
+        },
+
+        closeLocationHelp() {
+            if (!this.showLocationHelpModal) return;
+            this.showLocationHelpModal = false;
+            const prev = this._locationHelpPrevFocus;
+            this._locationHelpPrevFocus = null;
+            this.$nextTick(() => {
+                if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
+                    prev.focus();
+                }
+            });
+        },
+
+        cycleLocationHelpOs(step) {
+            const order = ['windows', 'macos', 'android', 'ios'];
+            const idx = order.indexOf(this.locationHelpOs);
+            const nextIdx = (idx + step + order.length) % order.length;
+            this.focusLocationHelpOs(order[nextIdx]);
+        },
+
+        focusLocationHelpOs(osKey) {
+            this.locationHelpOs = osKey;
+            this.$nextTick(() => {
+                document.getElementById(`loc-tab-${osKey}`)?.focus();
+            });
+        },
+
+        getLocationHelpFocusableElements() {
+            const dialog = this.$refs.locationHelpDialog;
+            if (!dialog) return [];
+            const selector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+            return Array.from(dialog.querySelectorAll(selector)).filter((el) => el.getClientRects().length > 0);
+        },
+
+        trapLocationHelpFocus(event) {
+            const focusables = this.getLocationHelpFocusableElements();
+            if (!focusables.length) {
+                event.preventDefault();
+                return;
+            }
+            const first = focusables[0];
+            const last = focusables[focusables.length - 1];
+            const active = document.activeElement;
+
+            if (event.shiftKey) {
+                if (active === first || !this.$refs.locationHelpDialog?.contains(active)) {
+                    event.preventDefault();
+                    last.focus();
+                }
+            } else if (active === last || !this.$refs.locationHelpDialog?.contains(active)) {
+                event.preventDefault();
+                first.focus();
+            }
+        },
+
+        async copyLocationDiagnostics() {
+            const detectedOs = this.detectLocationOs();
+            const platform = navigator.userAgentData?.platform || navigator.platform || 'unknown';
+            let permissionState = 'unavailable';
+            try {
+                if (navigator.permissions?.query) {
+                    const status = await navigator.permissions.query({ name: 'geolocation' });
+                    permissionState = status?.state || 'unknown';
+                }
+            } catch (e) {
+                permissionState = 'unavailable';
+            }
+
+            const lines = [
+                `OS: ${detectedOs} (${platform})`,
+                `User-Agent: ${navigator.userAgent || 'unknown'}`,
+                `Secure Context: ${String(window.isSecureContext)}`,
+                `Geolocation Permission: ${permissionState}`,
+                `Last Error Code: ${this.lastLocationErrorCode ?? 'none'}`,
+                `Last Error Message: ${this.lastLocationErrorMessage || 'none'}`,
+                `Page URL: ${window.location.href}`,
+            ];
+
+            const text = lines.join('\n');
+            let copied = false;
+
+            try {
+                if (navigator.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(text);
+                    copied = true;
+                }
+            } catch (e) {
+                copied = false;
+            }
+
+            if (!copied) {
+                try {
+                    const ta = document.createElement('textarea');
+                    ta.value = text;
+                    ta.setAttribute('readonly', '');
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    copied = document.execCommand('copy');
+                    document.body.removeChild(ta);
+                } catch (e) {
+                    copied = false;
+                }
+            }
+
+            this.diagnosticsCopyStatus = copied ? 'copied' : 'failed';
+            clearTimeout(this._diagnosticsCopyTimer);
+            this._diagnosticsCopyTimer = setTimeout(() => {
+                this.diagnosticsCopyStatus = null;
+            }, 2500);
+        },
+
         requestCurrentLocation() {
             this.showLocationMenu = false;
             this.showManualLocation = false;
             this.manualLocationError = null;
             this.locationError = null;
             this.offerManualFallback = false;
+            this.offerApproximateFallback = false;
+            this.locationHelpKind = null;
+            this.locationHelpKind = null;
 
             if (!navigator.geolocation) {
                 this.locationError = 'Geolocation is not supported by your browser.';
@@ -1425,6 +1761,10 @@ function chatApp() {
             const onSuccess = (position) => {
                 this.locatingLocation = false;
                 this.offerManualFallback = false;
+                this.offerApproximateFallback = false;
+                this.locationHelpKind = null;
+                this.lastLocationErrorCode = null;
+                this.lastLocationErrorMessage = null;
                 const lat = Number(position.coords.latitude.toFixed(4));
                 const lng = Number(position.coords.longitude.toFixed(4));
                 const acc = position.coords.accuracy !== null && position.coords.accuracy !== undefined
@@ -1443,6 +1783,12 @@ function chatApp() {
             const onError = (err) => {
                 this.locatingLocation = false;
                 this.offerManualFallback = true;
+                this.offerApproximateFallback = (err.code === 2 || err.code === 3);
+                this.lastLocationErrorCode = err.code ?? null;
+                this.lastLocationErrorMessage = err.message || null;
+                this.locationHelpKind = err.code === 1
+                    ? 'permission'
+                    : ((err.code === 2 || err.code === 3) ? 'full' : null);
                 console.warn('[Location]', err.code, err.message);
                 if (err.code === 1) {
                     this.locationError = 'Location permission was denied. Enable location access in your browser settings to share your location.';
@@ -1479,6 +1825,9 @@ function chatApp() {
             this.manualLocationError = null;
             this.locationError = null;
             this.offerManualFallback = false;
+            this.offerApproximateFallback = false;
+            this.locationHelpKind = null;
+            this.locationHelpKind = null;
             if (!this.eventLocation) return;
 
             this.pendingLocation = {
@@ -1490,10 +1839,59 @@ function chatApp() {
             };
         },
 
+        async useApproximateLocation() {
+            if (this.loadingApproximateLocation) return;
+            if (!this.approximateLocationRoute) {
+                this.openManualLocation();
+                return;
+            }
+
+            this.loadingApproximateLocation = true;
+            try {
+                const response = await fetch(this.approximateLocationRoute, {
+                    headers: { 'Accept': 'application/json' },
+                });
+                const data = await response.json();
+
+                if (
+                    response.ok &&
+                    data?.success &&
+                    data.latitude !== null && data.latitude !== undefined &&
+                    data.longitude !== null && data.longitude !== undefined
+                ) {
+                    const city = String(data.city || '').trim();
+                    const label = data.label || (city ? `Approximate · ${city}` : 'Approximate · Network location');
+                    this.pendingLocation = {
+                        latitude: Number(Number(data.latitude).toFixed(4)),
+                        longitude: Number(Number(data.longitude).toFixed(4)),
+                        location_label: label,
+                        location_accuracy: null,
+                        source: 'approximate',
+                    };
+                    this.locationError = null;
+                    this.offerManualFallback = false;
+                    this.offerApproximateFallback = false;
+                    this.locationHelpKind = null;
+                    this.showManualLocation = false;
+                    return;
+                }
+            } catch (err) {
+                console.warn('[Location] Approximate lookup failed', err);
+            } finally {
+                this.loadingApproximateLocation = false;
+            }
+
+            this.openManualLocation();
+            this.manualLocationError = 'Approximate lookup unavailable. Enter coordinates manually.';
+        },
+
         openManualLocation() {
             this.showLocationMenu = false;
             this.locationError = null;
             this.offerManualFallback = false;
+            this.offerApproximateFallback = false;
+            this.locationHelpKind = null;
+            this.locationHelpKind = null;
             this.manualLocationError = null;
             if (!this.manualLabel) {
                 this.manualLabel = 'Pinned location';
@@ -1548,6 +1946,9 @@ function chatApp() {
             this.pendingLocation = null;
             this.locationError = null;
             this.offerManualFallback = false;
+            this.offerApproximateFallback = false;
+            this.locationHelpKind = null;
+            this.locationHelpKind = null;
         },
 
         /* ── Textarea auto-grow ────────────────────── */
@@ -1582,6 +1983,8 @@ function chatApp() {
             this.sending = true;
             this.locationError = null;
             this.offerManualFallback = false;
+            this.offerApproximateFallback = false;
+            this.locationHelpKind = null;
 
             /* Reset textarea height */
             if (this.$refs.ta) {
@@ -1632,12 +2035,14 @@ function chatApp() {
                         }, false);
                     }
                 } else {
+                    this.locationHelpKind = null;
                     this.locationError = data.error || 'Failed to send the message. Please try again.';
                     this.draft = savedDraft;
                     this.pendingLocation = savedLocation;
                 }
             } catch (err) {
                 console.error('[Chat] Send error:', err);
+                this.locationHelpKind = null;
                 this.locationError = 'Failed to send the message. Please try again.';
                 this.draft = savedDraft;
                 this.pendingLocation = savedLocation;
@@ -1664,11 +2069,15 @@ function chatApp() {
                     this.messages = this.messages.filter(m => m.id !== msg.id);
                 } else {
                     this.offerManualFallback = false;
+                    this.offerApproximateFallback = false;
+                    this.locationHelpKind = null;
                     this.locationError = data.error || 'Failed to delete message.';
                 }
             } catch (err) {
                 console.error('[Chat] Delete error:', err);
                 this.offerManualFallback = false;
+                this.offerApproximateFallback = false;
+                this.locationHelpKind = null;
                 this.locationError = 'Failed to delete message.';
             }
         },

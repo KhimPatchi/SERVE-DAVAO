@@ -10,14 +10,23 @@ use Illuminate\Support\Facades\DB;
 
 class PollController extends Controller
 {
-    // List all polls - accessible by all
-    public function index()
+    // List polls filtered by tab (active or history)
+    public function index(Request $request)
     {
-        $polls = Poll::with(['organizer', 'options', 'votes'])
-            ->orderByDesc('created_at')
-            ->paginate(10);
+        $tab = $request->query('tab') === 'history' ? 'history' : 'active';
 
-        return view('polls.index', compact('polls'));
+        $base = Poll::with(['organizer', 'options', 'votes']);
+
+        $polls = $tab === 'history'
+            ? $base->closed()->orderByDesc('closes_at')->orderByDesc('updated_at')
+                    ->paginate(10)->withQueryString()
+            : $base->active()->orderByDesc('created_at')
+                    ->paginate(10)->withQueryString();
+
+        $activeCount  = Poll::active()->count();
+        $historyCount = Poll::closed()->count();
+
+        return view('polls.index', compact('polls', 'tab', 'activeCount', 'historyCount'));
     }
 
     // Show create form - organizers only
@@ -134,8 +143,20 @@ class PollController extends Controller
         }
 
         $request->validate(['status' => 'required|in:active,closed']);
-        $poll->update(['status' => $request->status]);
 
-        return response()->json(['success' => true, 'status' => $poll->status]);
+        $attributes = ['status' => $request->status];
+        if ($request->status === 'active'
+            && $poll->closes_at
+            && $poll->closes_at->isPast()) {
+            $attributes['closes_at'] = null;
+        }
+
+        $poll->update($attributes);
+
+        return response()->json([
+            'success'   => true,
+            'status'    => $poll->status,
+            'closes_at' => $poll->closes_at,
+        ]);
     }
 }

@@ -8,6 +8,9 @@ use App\Events\MessageDeleted;
 use App\Events\MessageSent;
 use App\Services\CloudinaryService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 
 class MessageController extends Controller
 {
@@ -184,5 +187,79 @@ class MessageController extends Controller
         }
 
         return response()->json(['success' => true]);
+    }
+
+    /**
+     * Resolve an approximate city-level location from the requester's IP address.
+     */
+    public function approximateLocation(Request $request)
+    {
+        $ip = $request->ip();
+        if (!$ip) {
+            return response()->json(['success' => false]);
+        }
+
+        $cacheKey = 'geo:' . $ip;
+        $cached = Cache::get($cacheKey);
+
+        if (is_array($cached) && isset($cached['latitude'], $cached['longitude'], $cached['city'])) {
+            return response()->json([
+                'success' => true,
+                'latitude' => $cached['latitude'],
+                'longitude' => $cached['longitude'],
+                'city' => $cached['city'],
+                'label' => 'Approximate · ' . $cached['city'],
+            ]);
+        }
+
+        try {
+            $response = Http::timeout(4)
+                ->acceptJson()
+                ->get("http://ip-api.com/json/{$ip}", [
+                    'fields' => 'status,lat,lon,city',
+                ]);
+
+            if (!$response->ok()) {
+                return response()->json(['success' => false]);
+            }
+
+            $payload = $response->json();
+            if (
+                !is_array($payload) ||
+                ($payload['status'] ?? null) !== 'success' ||
+                !isset($payload['lat'], $payload['lon']) ||
+                !is_numeric($payload['lat']) ||
+                !is_numeric($payload['lon'])
+            ) {
+                return response()->json(['success' => false]);
+            }
+
+            $city = trim((string) ($payload['city'] ?? ''));
+            if ($city === '') {
+                $city = 'Network location';
+            }
+
+            $geo = [
+                'latitude' => round((float) $payload['lat'], 4),
+                'longitude' => round((float) $payload['lon'], 4),
+                'city' => Str::limit($city, 130, ''),
+            ];
+
+            Cache::put($cacheKey, $geo, now()->addDay());
+
+            return response()->json([
+                'success' => true,
+                'latitude' => $geo['latitude'],
+                'longitude' => $geo['longitude'],
+                'city' => $geo['city'],
+                'label' => 'Approximate · ' . $geo['city'],
+            ]);
+        } catch (\Throwable $e) {
+            \Log::warning('Approximate IP geolocation lookup failed', [
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json(['success' => false]);
+        }
     }
 }

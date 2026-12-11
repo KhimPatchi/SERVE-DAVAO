@@ -50,6 +50,9 @@ Route::get('/api/chatbot/current-events', function() {
 Route::get('/terms', fn() => view('terms'))->name('terms');
 Route::get('/privacy', fn() => view('privacy'))->name('privacy');
 
+// Help Pages (public)
+Route::get('/help/share-location', fn() => view('help.share-location'))->name('help.share-location');
+
 // Google OAuth Routes
 Route::get('/auth/google', [GoogleController::class, 'redirectToGoogle'])->name('google.login');
 Route::get('/auth/google/callback', [GoogleController::class, 'handleGoogleCallback'])->name('google.callback');
@@ -158,6 +161,7 @@ Route::middleware(['auth', 'verified', 'prevent-back-history'])->group(function 
         Route::get('/start/{user}', [\App\Http\Controllers\ConversationController::class, 'startDirect'])->name('start-direct');
         Route::get('/event/{event}', [\App\Http\Controllers\ConversationController::class, 'startEventGroup'])->name('start-event');
         Route::get('/search', [\App\Http\Controllers\ConversationController::class, 'search'])->name('search');
+        Route::get('/approximate-location', [\App\Http\Controllers\MessageController::class, 'approximateLocation'])->name('approximate-location');
         Route::get('/{conversation}', [\App\Http\Controllers\ConversationController::class, 'show'])->name('show');
         Route::post('/{conversation}/mark-read', [\App\Http\Controllers\ConversationController::class, 'markAsRead'])->name('mark-read');
         Route::get('/{conversation}/all-messages', [\App\Http\Controllers\ConversationController::class, 'getAllMessages'])->name('all-messages');

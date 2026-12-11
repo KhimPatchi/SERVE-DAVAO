@@ -9,7 +9,9 @@ use App\Models\User;
 use App\Services\CloudinaryService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 
 uses(RefreshDatabase::class);
 
@@ -348,4 +350,115 @@ it('10. renders the manual-entry fallback UI and diagnostics hooks in messages v
         ->assertSee('submitManualLocation', false)
         ->assertSee('offerManualFallback', false)
         ->assertSee("console.warn('[Location]'", false);
+});
+
+it('11. resolves approximate location from IP with caching and handles provider failure cleanly', function () {
+    Cache::flush();
+
+    Http::fake([
+        'http://ip-api.com/json/*' => Http::response([
+            'status' => 'success',
+            'lat' => 7.0644123,
+            'lon' => 125.6089876,
+            'city' => 'Davao City',
+        ], 200),
+    ]);
+
+    [$sender] = createDirectConversation();
+
+    // Unauthenticated users cannot query approximate location
+    $this->getJson(route('messages.approximate-location'))->assertStatus(401);
+
+    // Authenticated lookup returns rounded coordinates and label, and caches by IP
+    $this->actingAs($sender)
+        ->getJson(route('messages.approximate-location'))
+        ->assertOk()
+        ->assertJson([
+            'success' => true,
+            'latitude' => 7.0644,
+            'longitude' => 125.609,
+            'city' => 'Davao City',
+            'label' => 'Approximate · Davao City',
+        ]);
+
+    // Second call uses cache rather than calling ip-api.com again
+    $this->actingAs($sender)
+        ->getJson(route('messages.approximate-location'))
+        ->assertOk()
+        ->assertJson([
+            'success' => true,
+            'label' => 'Approximate · Davao City',
+        ]);
+
+    Http::assertSentCount(1);
+});
+
+it('11b. returns success false with HTTP 200 when IP geolocation provider fails or throws', function () {
+    Cache::flush();
+
+    Http::fake([
+        'http://ip-api.com/json/*' => Http::sequence()
+            ->push(['status' => 'fail'], 200)
+            ->pushStatus(500),
+    ]);
+
+    [$sender] = createDirectConversation();
+
+    $this->actingAs($sender)
+        ->getJson(route('messages.approximate-location'))
+        ->assertOk()
+        ->assertExactJson(['success' => false]);
+
+    $this->actingAs($sender)
+        ->getJson(route('messages.approximate-location'))
+        ->assertOk()
+        ->assertExactJson(['success' => false]);
+});
+
+it('12. renders the approximate location fallback button and privacy note in messages view', function () {
+    [$sender, , $conversation] = createDirectConversation();
+
+    $page = $this->actingAs($sender)->get(route('messages.show', $conversation));
+    $page->assertOk()
+        ->assertSee('Use approximate location', false)
+        ->assertSee('Approximate location (based on network)', false)
+        ->assertSee('useApproximateLocation', false)
+        ->assertSee('offerApproximateFallback', false)
+        ->assertSee('ip-api.com', false);
+});
+
+it('13. renders location troubleshooting triggers and accessible OS help modal in messages view', function () {
+    [$sender, , $conversation] = createDirectConversation();
+
+    $page = $this->actingAs($sender)->get(route('messages.show', $conversation));
+    $page->assertOk()
+        ->assertSee('How to fix this', false)
+        ->assertSee('How to allow location', false)
+        ->assertSee('Enter location manually', false)
+        ->assertSee("Share my location isn't working")
+        ->assertSee('role="dialog"', false)
+        ->assertSee('aria-modal="true"', false)
+        ->assertSee('aria-labelledby="location-help-modal-title"', false)
+        ->assertSee('role="tablist"', false)
+        ->assertSee('Windows', false)
+        ->assertSee('macOS', false)
+        ->assertSee('Android', false)
+        ->assertSee('iOS', false)
+        ->assertSee('Geolocation Service', false)
+        ->assertSee('Automatic', false)
+        ->assertSee('Copy troubleshooting info', false)
+        ->assertSee('Open full guide', false)
+        ->assertSee("Still not working? Use 'Enter location manually'");
+});
+
+it('14. serves public share-location help page with Windows Geolocation Service steps', function () {
+    $page = $this->get(route('help.share-location'));
+    $page->assertOk()
+        ->assertSee("Share my location isn't working")
+        ->assertSee('Geolocation Service', false)
+        ->assertSee('Automatic', false)
+        ->assertSee('Location Services = On', false)
+        ->assertSee('Google Location Accuracy = On', false)
+        ->assertSee('While Using the App + Precise Location = On', false)
+        ->assertSee("Still not working? Use 'Enter location manually'");
 });
