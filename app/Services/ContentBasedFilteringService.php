@@ -48,59 +48,56 @@ class ContentBasedFilteringService
 
         $idfDict = $this->buildIdfDictionary();
 
-        // Two-Stage Pipeline - Overhauled to Additive Weighted Model with Dynamic Priorities
+        // Two-Stage Pipeline - Binary Utility Model with Dynamic Priorities
         $recommendations = $events->map(function ($event) use ($volunteer, $volunteerFeatures, $idfDict) {
-            
-            // Read the user's choice
             $priority = $volunteer->primary_priority ?? 'availability';
+
             if ($priority === 'interests') {
-                $weightAvail = 0.20;
-                $weightInterest = 0.65; // High interest priority
-                $weightLoc = 0.15;
+                $wSim  = 0.50; $wLoc = 0.25; $wTime = 0.15; $wDay = 0.10;
             } elseif ($priority === 'location') {
-                $weightAvail = 0.25;
-                $weightInterest = 0.10;
-                $weightLoc = 0.65; // High location priority
-            } else {
-                // Default: Interests is now the primary driver to ensure 
-                // recommendations change immediately with preferences.
-                $weightAvail = 0.30;
-                $weightInterest = 0.55;
-                $weightLoc = 0.15;
+                $wSim  = 0.25; $wLoc = 0.50; $wTime = 0.15; $wDay = 0.10;
+            } else { // availability
+                $wSim  = 0.25; $wLoc = 0.25; $wTime = 0.30; $wDay = 0.20;
             }
 
-            // 1. Availability Score
-            $availabilityScore = $this->calculateAvailabilityScore($volunteer, $event, $weightAvail);
+            $hasAvailability = trim((string) $volunteer->availability) !== '';
 
-            // 2. Similarity Score (TF-IDF Weighting)
+            $sDay  = $hasAvailability ? ($this->dayMatches($volunteer, $event)  ? 1.0 : 0.0) : 0.5;
+            $sTime = $hasAvailability ? ($this->timeMatches($volunteer, $event) ? 1.0 : 0.0) : 0.5;
+
+            // Similarity is binary: any token overlap earns the full weight.
             $eventFeatures = $this->buildEventFeatures($event);
             $similarity    = $this->calculateTfIdfCosineSimilarity($volunteerFeatures, $eventFeatures, $idfDict);
 
-            // Hard gate: require at least some keyword overlap.
-            // Generic words are already stripped by the tokenizer stop list.
-            // Lowered from 0.08 → 0.02 so short preference lists (e.g. a single
-            // tag like "teaching") can still produce a match.
-            if ($similarity <= 0.02) {
-                return null;
+            if ($similarity <= 0.0) {
+                return null; // no overlap -> not a match (replaces the old <= 0.02 gate)
             }
+            $sSim = 1.0;
 
-            $similarityScore = $similarity * $weightInterest;
+            $hasCoordinates = $volunteer->latitude !== null && $volunteer->longitude !== null
+                           && $event->latitude    !== null && $event->longitude    !== null;
 
-            // 3. Location Score
-            $locationScore = $this->calculateLocationScore($volunteer, $event, $weightLoc);
+            $sLoc = $hasCoordinates
+                ? ($this->locationMatches($volunteer, $event) ? 1.0 : 0.0)
+                : 0.5;
 
-            $finalScore = $availabilityScore + $similarityScore + $locationScore;
+            $finalScore = ($sSim  * $wSim)
+                        + ($sLoc  * $wLoc)
+                        + ($sTime * $wTime)
+                        + ($sDay  * $wDay);
 
             Log::info('[CBF] Event score for volunteer #' . $volunteer->id, [
-                'event'           => $event->title,
-                'event_id'        => $event->id,
-                'availability'    => round($availabilityScore, 4),
-                'similarity'      => round($similarityScore, 4),
-                'location'        => round($locationScore, 4),
-                'final_score'     => round($finalScore, 4),
-                'priority'        => $priority,
-                'user_features'   => $volunteerFeatures,
-                'event_features'  => $eventFeatures,
+                'event'          => $event->title,
+                'event_id'       => $event->id,
+                'priority'       => $priority,
+                's_similarity'   => $sSim,
+                's_location'     => $sLoc,
+                's_time'         => $sTime,
+                's_day'          => $sDay,
+                'weights'        => compact('wSim', 'wLoc', 'wTime', 'wDay'),
+                'final_score'    => round($finalScore, 4),
+                'user_features'  => $volunteerFeatures,
+                'event_features' => $eventFeatures,
             ]);
 
             return [
@@ -219,103 +216,110 @@ class ContentBasedFilteringService
      */
     private function calculateAvailabilityScore(User $user, Event $event, float $weight = 0.50): float
     {
-        // Neutral baseline
         if (empty($user->availability)) {
-            return $weight * 0.50; // Neutral baseline (half score)
+            return $weight * 0.50;
         }
 
-        $availText = strtolower($user->availability);
-        $eventStart = $event->date->copy()->setTimezone(config('app.timezone'));
-        $eventEnd = $event->end_time ? $event->end_time->copy()->setTimezone(config('app.timezone')) : null;
-        
-        $matchWeight = 0.0;
-        $criteriaMet = 0;
-        $totalCriteria = 0;
+        $met   = ($this->dayMatches($user, $event) ? 1 : 0)
+               + ($this->timeMatches($user, $event) ? 1 : 0);
+        $score = ($met / 2) * $weight;
 
-        // 1. Day Check
-        $totalCriteria++;
-        $dayMatch = false;
-
-        // Detect whether the availability string expresses any day preference at all.
-        $dayKeywords = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday',
-                        'saturday', 'sunday', 'weekend', 'weekday', 'any', 'flexible'];
-        $hasDayInfo  = false;
-        foreach ($dayKeywords as $kw) {
-            if (str_contains($availText, $kw)) { $hasDayInfo = true; break; }
-        }
-
-        if (!$hasDayInfo) {
-            // User only provided a time range (e.g. "5:00AM-12:00PM") — treat as any day.
-            $dayMatch = true;
-        } elseif (str_contains($availText, 'weekend')) {
-            if ($eventStart->isWeekend()) $dayMatch = true;
-        } elseif (str_contains($availText, 'weekday')) {
-            if ($eventStart->isWeekday()) $dayMatch = true;
-        } elseif (str_contains($availText, 'any') || str_contains($availText, 'flexible')) {
-            $dayMatch = true;
-        } else {
-            // Check if user listed specific days (Monday, Tuesday, etc.)
-            $days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
-            $eventDay = strtolower($eventStart->format('l'));
-            foreach ($days as $day) {
-                if (str_contains($availText, $day) && $eventDay === $day) {
-                    $dayMatch = true;
-                    break;
-                }
-            }
-        }
-        if ($dayMatch) $criteriaMet++;
-
-        // 2. Time/Schedule Check (Panel Requirement: Check specific shifts)
-        $totalCriteria++;
-        $timeMatch = false;
-        
-        // Support both "8am to 1pm" and "8am-1pm"
-        preg_match_all('/(\d{1,2}(?::\d{2})?\s*(?:am|pm))\s*(?:to|-|–)\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm))/i', $availText, $matches);
-        
-        if (!empty($matches[0])) {
-            foreach ($matches[1] as $idx => $startTimeStr) {
-                $userStart = \Carbon\Carbon::parse($startTimeStr, config('app.timezone'))->format('H:i');
-                $userEnd = \Carbon\Carbon::parse($matches[2][$idx], config('app.timezone'))->format('H:i');
-                
-                $evStartStr = $eventStart->format('H:i');
-                $evEndStr = $eventEnd ? $eventEnd->format('H:i') : null;
-
-                // Event must fit within user availability window
-                if ($evStartStr >= $userStart && (!$evEndStr || $evEndStr <= $userEnd)) {
-                    $timeMatch = true;
-                    break;
-                }
-            }
-        } else {
-            // Fallback to keyword matching
-            if (str_contains($availText, 'morning')) {
-                if ($eventStart->hour < 12) $timeMatch = true;
-            }
-            if (str_contains($availText, 'afternoon') || str_contains($availText, 'evening')) {
-                if ($eventStart->hour >= 12) $timeMatch = true;
-            }
-            if (str_contains($availText, 'flexible') || str_contains($availText, 'anytime') || str_contains($availText, 'any')) {
-                $timeMatch = true;
-            }
-        }
-        
-        if ($timeMatch) $criteriaMet++;
-
-        // Calculate score using dynamic weight
-        $score = ($criteriaMet / $totalCriteria) * $weight;
-        
-        // Experience modifier (Soft Adjustment)
+        // Existing experience modifier — keep it here only.
         if ($user->experience_level && $event->skills_preferred) {
-            $skills = strtolower($event->skills_preferred);
-            $userExp = strtolower($user->experience_level);
-            $needsExpert = str_contains($skills, 'experienced') || str_contains($skills, 'advanced') || str_contains($skills, 'expert');
+            $skills      = strtolower($event->skills_preferred);
+            $userExp     = strtolower($user->experience_level);
+            $needsExpert = str_contains($skills, 'experienced')
+                        || str_contains($skills, 'advanced')
+                        || str_contains($skills, 'expert');
             if ($needsExpert && $userExp === 'beginner') {
-                $score *= 0.8; // Reduce availability weight if skills are a mismatch
+                $score *= 0.8;
             }
         }
 
         return $score;
+    }
+
+    private function dayMatches(User $user, Event $event): bool
+    {
+        $availText  = strtolower((string) $user->availability);
+        $eventStart = $event->date->copy()->setTimezone(config('app.timezone'));
+
+        $dayKeywords = ['monday','tuesday','wednesday','thursday','friday',
+                        'saturday','sunday','weekend','weekday','any','flexible'];
+
+        $hasDayInfo = false;
+        foreach ($dayKeywords as $kw) {
+            if (str_contains($availText, $kw)) { $hasDayInfo = true; break; }
+        }
+
+        if (!$hasDayInfo) return true; // time-only availability = any day
+        if (str_contains($availText, 'weekend')) return $eventStart->isWeekend();
+        if (str_contains($availText, 'weekday')) return $eventStart->isWeekday();
+        if (str_contains($availText, 'any') || str_contains($availText, 'flexible')) return true;
+
+        $eventDay = strtolower($eventStart->format('l'));
+        foreach (['monday','tuesday','wednesday','thursday','friday','saturday','sunday'] as $day) {
+            if (str_contains($availText, $day) && $eventDay === $day) return true;
+        }
+
+        return false;
+    }
+
+    private function timeMatches(User $user, Event $event): bool
+    {
+        $availText  = strtolower((string) $user->availability);
+        $eventStart = $event->date->copy()->setTimezone(config('app.timezone'));
+        $eventEnd   = $event->end_time
+            ? $event->end_time->copy()->setTimezone(config('app.timezone'))
+            : null;
+
+        preg_match_all(
+            '/(\d{1,2}(?::\d{2})?\s*(?:am|pm))\s*(?:to|-|–)\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm))/i',
+            $availText, $matches
+        );
+
+        if (!empty($matches[0])) {
+            foreach ($matches[1] as $idx => $startTimeStr) {
+                $userStart = \Carbon\Carbon::parse($startTimeStr, config('app.timezone'))->format('H:i');
+                $userEnd   = \Carbon\Carbon::parse($matches[2][$idx], config('app.timezone'))->format('H:i');
+
+                $evStartStr = $eventStart->format('H:i');
+                $evEndStr   = $eventEnd ? $eventEnd->format('H:i') : null;
+
+                if ($evStartStr >= $userStart && (!$evEndStr || $evEndStr <= $userEnd)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        if (str_contains($availText, 'morning') && $eventStart->hour < 12) return true;
+        if ((str_contains($availText, 'afternoon') || str_contains($availText, 'evening'))
+            && $eventStart->hour >= 12) return true;
+        if (str_contains($availText, 'flexible')
+            || str_contains($availText, 'anytime')
+            || str_contains($availText, 'any')) return true;
+
+        return false;
+    }
+
+    private function locationMatches(User $user, Event $event): bool
+    {
+        $distance = $this->haversineDistance(
+            (float) $user->latitude,  (float) $user->longitude,
+            (float) $event->latitude, (float) $event->longitude
+        );
+
+        return $distance <= $this->scoringRadiusKm($user);
+    }
+
+    private function scoringRadiusKm(User $user): float
+    {
+        $radius = $user->preferred_radius;
+        if ($radius === null || (float) $radius <= 0) {
+            $radius = config('match.radius_km', 1.0);
+        }
+        return (float) $radius;
     }
 
     /**
