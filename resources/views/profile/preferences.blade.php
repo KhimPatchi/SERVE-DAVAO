@@ -7,6 +7,7 @@
 <link href="https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-geocoder/v5.0.0/mapbox-gl-geocoder.css" rel="stylesheet">
 <style>
     #user-map { width: 100%; height: 280px; border-radius: 1rem; }
+    #geocoder-container { position: relative; z-index: 20; }
     .mapboxgl-ctrl-geocoder {
         width: 100% !important;
         max-width: 100% !important;
@@ -467,7 +468,7 @@
                 <input type="hidden" name="latitude"  id="user_latitude"  value="{{ old('latitude', $user->latitude) }}">
                 <input type="hidden" name="longitude" id="user_longitude" value="{{ old('longitude', $user->longitude) }}">
 
-                <div id="geocoder-container" class="mb-3 rounded-xl overflow-hidden border border-gray-100"></div>
+                <div id="geocoder-container" class="mb-3 rounded-xl border border-gray-100"></div>
                 <div id="user-map" class="border border-gray-100 shadow-sm mb-3"></div>
 
                 <div id="coord-badge" class="{{ $user->latitude ? '' : 'hidden' }} flex items-center gap-2 text-xs text-purple-700 font-medium">

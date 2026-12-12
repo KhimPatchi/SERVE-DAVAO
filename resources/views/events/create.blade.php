@@ -7,6 +7,7 @@
 <link href="https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-geocoder/v5.0.0/mapbox-gl-geocoder.css" rel="stylesheet">
 <style>
     #event-map { width: 100%; height: 280px; border-radius: 1rem; }
+    #geocoder-container { position: relative; z-index: 20; }
     .mapboxgl-ctrl-geocoder {
         width: 100% !important;
         max-width: 100% !important;
@@ -291,7 +292,7 @@
                                     </div>
 
                                     {{-- Geocoder search box --}}
-                                    <div id="geocoder-container" class="mb-3 rounded-xl overflow-hidden border border-gray-200"></div>
+                                    <div id="geocoder-container" class="mb-3 rounded-xl border border-gray-200"></div>
                                     <p class="text-xs text-gray-400 mb-3 pl-1"><i class="bi bi-info-circle mr-1"></i>Search for an address above, or click/drag the pin on the map to set the exact location.</p>
 
                                     {{-- Mapbox interactive map --}}
