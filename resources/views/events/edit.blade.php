@@ -444,6 +444,31 @@ document.getElementById('end_time')?.addEventListener('change', validateEndTime)
     });
     document.getElementById('geocoder-container').appendChild(geocoder.onAdd(map));
 
+    // Require an explicit choice before applying a search result.
+    const typeahead = geocoder._typeahead;
+    let arrowNavigated = false;
+
+    geocoder._inputEl.addEventListener('input', () => { arrowNavigated = false; });
+
+    typeahead.handleKeyDown = function (e) {
+        if (e.keyCode === 13) {
+            e.preventDefault();
+            if (arrowNavigated && !this.list.isEmpty() && this.list.isVisible()) {
+                this.value(this.list.items[this.list.active].original);
+                this.list.hide();
+                arrowNavigated = false;
+            }
+            return;
+        }
+        if (e.keyCode === 9) return;
+
+        switch (e.keyCode) {
+            case 27: if (!this.list.isEmpty()) this.list.hide(); break;
+            case 38: arrowNavigated = true; this.list.previous(); break;
+            case 40: arrowNavigated = true; this.list.next(); break;
+        }
+    };
+
     async function reverseGeocode(lngLat) {
         try {
             const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${lngLat.lng},${lngLat.lat}.json?access_token=${TOKEN}&limit=1`;
