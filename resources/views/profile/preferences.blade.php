@@ -67,8 +67,29 @@
         </div>
     @endif
 
+    @if($errors->any())
+        <div class="max-w-4xl mx-auto mb-8 bg-white border border-red-300 text-red-800 px-6 py-4 rounded-lg shadow-sm" role="alert">
+            <div class="flex items-center gap-4">
+                <div class="flex-shrink-0 w-10 h-10 bg-red-50 rounded-lg flex items-center justify-center">
+                    <i class="bi bi-exclamation-triangle-fill text-red-600 text-lg"></i>
+                </div>
+                <div class="flex-1">
+                    <strong class="font-semibold">Please check your input:</strong>
+                    <ul class="mt-2 space-y-1 text-sm">
+                        @foreach($errors->all() as $error)
+                            <li class="flex items-center gap-2"><i class="bi bi-dot"></i>{{ $error }}</li>
+                        @endforeach
+                    </ul>
+                </div>
+            </div>
+        </div>
+    @endif
+
     <!-- Main Form -->
-    <form action="{{ route('profile.preferences.update') }}" method="POST" class="max-w-4xl mx-auto">
+    <form action="{{ route('profile.preferences.update') }}" method="POST" class="max-w-4xl mx-auto"
+          x-data="{ availabilityInvalid: false }"
+          @availability-window-invalid.window="availabilityInvalid = $event.detail.invalid"
+          @submit="if (availabilityInvalid) { $event.preventDefault(); }">
         @csrf
         
         <div class="bg-white rounded-[2.5rem] shadow-sm border border-gray-100 p-8 md:p-10 relative overflow-hidden mb-8">
@@ -282,6 +303,7 @@
                             <label class="block text-xs font-semibold text-gray-500 mb-1.5">To</label>
                             <button type="button" 
                                     @click="openClockModal('to')"
+                                    :class="windowError ? 'border-red-400 ring-2 ring-red-100' : 'border-gray-200'"
                                     class="w-full h-11 px-3 text-sm border border-gray-200 rounded-xl bg-white hover:border-emerald-400 focus:ring-2 focus:ring-emerald-200 flex items-center justify-between text-gray-700 font-medium transition-all group shadow-sm">
                                 <div class="flex items-center gap-2">
                                     <i class="bi bi-clock-fill text-emerald-500 group-hover:scale-110 transition-transform"></i>
@@ -291,6 +313,8 @@
                             </button>
                         </div>
                     </div>
+                    <p x-show="windowError" x-text="windowError" style="display:none"
+                       class="mt-2 text-sm font-semibold text-red-600"></p>
                 </div>
 
                 <!-- Material Clock Modal -->
@@ -513,6 +537,8 @@
                 Cancel
             </a>
             <button type="submit" 
+                    :disabled="availabilityInvalid"
+                    :class="availabilityInvalid ? 'opacity-50 cursor-not-allowed' : ''"
                     class="px-8 h-12 bg-gradient-to-r from-purple-600 via-fuchsia-500 to-blue-600 hover:from-purple-700 hover:via-fuchsia-600 hover:to-blue-700 text-white rounded-xl shadow-lg shadow-purple-200 transition-all duration-300 transform hover:-translate-y-0.5 font-bold flex items-center gap-2">
                 <i class="bi bi-check-circle"></i>
                 Save Preferences
@@ -593,6 +619,7 @@
             fromTime: '',
             toTime: '',
             composed: '',
+            windowError: '',
             timeSlots: [],
 
             // ── Init ───────────────────────────────────────────
@@ -600,6 +627,8 @@
                 this.buildTimeSlots();
                 this.parseExisting(savedValue || '');
                 this.compose();
+                this.$watch('composed', () => this.validateWindow());
+                this.validateWindow();
             },
 
             // Build 30-min time slots from 12:00 AM to 11:30 PM
@@ -793,6 +822,20 @@
                     result = result ? `${result} | ${timeRange}` : timeRange;
                 }
                 this.composed = result;
+            },
+
+            validateWindow() {
+                if (this.fromTime && this.toTime) {
+                    this.windowError = this.toTime <= this.fromTime
+                        ? 'The "To" time must be later than the "From" time.'
+                        : '';
+                } else if (this.fromTime || this.toTime) {
+                    this.windowError = 'Please select both a "From" and a "To" time.';
+                } else {
+                    this.windowError = '';
+                }
+
+                this.$dispatch('availability-window-invalid', { invalid: this.windowError !== '' });
             },
         };
     }

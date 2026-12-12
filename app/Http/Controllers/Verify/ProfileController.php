@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Verify;
 
 use App\Http\Controllers\Controller;
+use App\Rules\ValidAvailabilityWindow;
 use App\Services\ContentBasedFilteringService;
 use App\Services\PreferenceService;
 use Illuminate\Http\Request;
@@ -54,7 +55,7 @@ class ProfileController extends Controller
             'preferences' => 'nullable|string|max:500',
             'interests' => 'nullable|string|max:500',
             'experience_level' => 'nullable|in:beginner,intermediate,advanced',
-            'availability' => 'nullable|string|max:255',
+            'availability' => ['nullable', 'string', 'max:255', new ValidAvailabilityWindow],
             'latitude' => 'nullable|numeric|between:-90,90',
             'longitude' => 'nullable|numeric|between:-180,180',
             'preferred_radius' => 'nullable|numeric|min:1|max:100',
@@ -93,7 +94,7 @@ class ProfileController extends Controller
             'preferences' => 'nullable|string|max:500',
             'interests' => 'nullable|string|max:500',
             'experience_level' => 'nullable|in:beginner,intermediate,advanced',
-            'availability' => 'nullable|string|max:255',
+            'availability' => ['nullable', 'string', 'max:255', new ValidAvailabilityWindow],
             'latitude' => 'nullable|numeric|between:-90,90',
             'longitude' => 'nullable|numeric|between:-180,180',
             'preferred_radius' => 'nullable|numeric|min:1|max:100',

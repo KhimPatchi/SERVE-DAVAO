@@ -184,7 +184,10 @@
           <p class="text-gray-600 mt-1 text-sm">Update your basic profile details and contact information</p>
         </div>
         <div class="p-6">
-          <form id="profile-edit-form" method="POST" action="{{ route('profile.update') }}" class="space-y-6">
+          <form id="profile-edit-form" method="POST" action="{{ route('profile.update') }}" class="space-y-6"
+                x-data="{ availabilityInvalid: false }"
+                @availability-window-invalid.window="availabilityInvalid = $event.detail.invalid"
+                @submit="if (availabilityInvalid) { $event.preventDefault(); }">
             @csrf
             @method('PUT')
 
@@ -522,6 +525,7 @@
                           <label class="block text-xs font-semibold text-gray-600 mb-1">To Time</label>
                           <button type="button" 
                                   @click="openClockModal('to')"
+                                  :class="windowError ? 'border-red-400 ring-2 ring-red-100' : 'border-gray-200'"
                                   class="w-full h-10 px-3 text-xs border border-gray-200 rounded-xl bg-gray-50/50 hover:bg-white hover:border-emerald-400 focus:ring-2 focus:ring-emerald-200 flex items-center justify-between text-gray-700 font-medium transition-all group shadow-sm">
                             <div class="flex items-center gap-2">
                               <i class="bi bi-clock-fill text-emerald-500 group-hover:scale-110 transition-transform"></i>
@@ -531,6 +535,8 @@
                           </button>
                         </div>
                       </div>
+                      <p x-show="windowError" x-text="windowError" style="display:none"
+                         class="mt-2 text-sm font-semibold text-red-600"></p>
 
                       <!-- Material Clock Modal -->
                       <div x-show="showClockModal" 
@@ -684,6 +690,8 @@
                   Back to Dashboard
                 </a>
                 <button type="submit" 
+                        :disabled="availabilityInvalid"
+                        :class="availabilityInvalid ? 'opacity-50 cursor-not-allowed' : ''"
                         class="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 px-8 rounded-lg transition-all flex items-center justify-center gap-2 order-1 sm:order-2 shadow-sm">
                   <i class="bi bi-check-lg"></i>
                   Save Changes
@@ -1056,12 +1064,15 @@
           fromTime: '',
           toTime: '',
           composed: '',
+          windowError: '',
           timeSlots: [],
 
           init() {
               this.buildTimeSlots();
               this.parseExisting(savedValue || '');
               this.compose();
+              this.$watch('composed', () => this.validateWindow());
+              this.validateWindow();
           },
 
           buildTimeSlots() {
@@ -1249,6 +1260,20 @@
                   hiddenEl.value = this.composed;
                   hiddenEl.dispatchEvent(new Event('input', { bubbles: true }));
               }
+          },
+
+          validateWindow() {
+              if (this.fromTime && this.toTime) {
+                  this.windowError = this.toTime <= this.fromTime
+                      ? 'The "To" time must be later than the "From" time.'
+                      : '';
+              } else if (this.fromTime || this.toTime) {
+                  this.windowError = 'Please select both a "From" and a "To" time.';
+              } else {
+                  this.windowError = '';
+              }
+
+              this.$dispatch('availability-window-invalid', { invalid: this.windowError !== '' });
           }
       };
   }
