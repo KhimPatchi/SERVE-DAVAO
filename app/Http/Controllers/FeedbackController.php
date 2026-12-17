@@ -26,7 +26,7 @@ class FeedbackController extends Controller
         }
 
         // Check if user participated in the event
-        if (!$event->isRegistered(auth()->id())) {
+        if (!$event->hasParticipatedIn(auth()->id())) {
             return redirect()->route('events.show', $event)->with('error', 'Only volunteers who participated can submit feedback');
         }
 
@@ -56,8 +56,17 @@ class FeedbackController extends Controller
         ]);
 
         // Check authorization
-        if (!$event->isRegistered(auth()->id())) {
+        if (!$event->hasParticipatedIn(auth()->id())) {
             return redirect()->back()->with('error', 'Unauthorized');
+        }
+
+        // Prevent duplicate feedback submission
+        $existingFeedback = EventFeedback::where('event_id', $event->id)
+            ->where('volunteer_id', auth()->id())
+            ->first();
+
+        if ($existingFeedback) {
+            return redirect()->route('events.show', $event)->with('info', 'You have already submitted feedback for this event');
         }
 
         // Create feedback

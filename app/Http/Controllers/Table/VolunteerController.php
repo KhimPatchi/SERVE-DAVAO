@@ -221,10 +221,10 @@ class VolunteerController extends Controller
             abort(403, 'Unauthorized access. You can only manage your own events.');
         }
 
-        // FIXED: Use the correct relationship name "volunteers" instead of "eventVolunteers"
-        $volunteers = $event->volunteers()  // ← CHANGED FROM eventVolunteers() to volunteers()
-                            ->with('volunteer') // ← Eager load the user relationship for avatars
-                            ->where('status', 'registered')
+        $volunteers = $event->volunteers()
+                            ->with('volunteer')
+                            ->orderByRaw("CASE status WHEN 'registered' THEN 1 WHEN 'attended' THEN 2 WHEN 'no-show' THEN 3 WHEN 'cancelled' THEN 4 ELSE 5 END")
+                            ->orderBy('created_at')
                             ->get();
         
         return response()

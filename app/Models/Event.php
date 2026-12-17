@@ -88,6 +88,25 @@ class Event extends Model
                     ->exists();
     }
 
+    /**
+     * Check whether a user participated (registered or attended) in this event.
+     */
+    public function hasParticipatedIn($userId = null): bool
+    {
+        if (!$userId && auth()->check()) {
+            $userId = auth()->id();
+        }
+
+        if (!$userId) {
+            return false;
+        }
+
+        return $this->volunteers()
+                    ->where('volunteer_id', $userId)
+                    ->whereIn('status', ['registered', 'attended'])
+                    ->exists();
+    }
+
     public function isOrganizer($userId = null)
     {
         if (!$userId && auth()->check()) {
