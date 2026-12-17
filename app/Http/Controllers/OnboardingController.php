@@ -8,7 +8,6 @@ use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\Rule;
 
 class OnboardingController extends Controller
 {
@@ -24,21 +23,23 @@ class OnboardingController extends Controller
             'latitude'         => ['required', 'numeric', 'between:-90,90'],
             'longitude'        => ['required', 'numeric', 'between:-180,180'],
             'preferred_radius' => ['required', 'numeric', 'min:1', 'max:100'],
-            'available_days'   => ['required', 'array', 'min:1'],
-            'available_days.*' => ['required', 'string', Rule::in([
-                'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday',
-            ])],
-            'available_from'   => ['required', 'date_format:H:i'],
-            'available_to'     => ['required', 'date_format:H:i', 'after:available_from'],
+            'available_dates'   => ['required', 'array', 'min:1', 'max:365'],
+            'available_dates.*' => ['required', 'date_format:Y-m-d', 'after_or_equal:today', 'distinct'],
+            'available_from'    => ['required', 'date_format:H:i'],
+            'available_to'      => ['required', 'date_format:H:i', 'after:available_from'],
         ], [
-            'preferences.required'      => 'Select or type at least one preferred activity.',
-            'latitude.required'         => 'Please pin your base location on the map.',
-            'longitude.required'        => 'Please pin your base location on the map.',
-            'preferred_radius.required' => 'Set how far you are willing to travel.',
-            'available_days.required'   => 'Select at least one available day.',
-            'available_from.required'   => 'Select a start time.',
-            'available_to.required'     => 'Select an end time.',
-            'available_to.after'        => 'The end time must be later than the start time.',
+            'preferences.required'             => 'Select or type at least one preferred activity.',
+            'latitude.required'                => 'Please pin your base location on the map.',
+            'longitude.required'               => 'Please pin your base location on the map.',
+            'preferred_radius.required'        => 'Set how far you are willing to travel.',
+            'available_dates.required'         => 'Select at least one available date.',
+            'available_dates.min'              => 'Select at least one available date.',
+            'available_dates.*.date_format'    => 'Each selected date must be in YYYY-MM-DD format.',
+            'available_dates.*.after_or_equal' => 'Selected dates cannot be in the past.',
+            'available_dates.*.distinct'       => 'Duplicate dates are not allowed.',
+            'available_from.required'          => 'Select a start time.',
+            'available_to.required'            => 'Select an end time.',
+            'available_to.after'               => 'The end time must be later than the start time.',
         ]);
 
         if ($validator->fails()) {
@@ -49,11 +50,11 @@ class OnboardingController extends Controller
         }
 
         $data = $validator->validated();
-        $order = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-        $days = collect($data['available_days'])
+        $dates = collect($data['available_dates'])
             ->unique()
-            ->sortBy(fn ($d) => array_search($d, $order, true))
-            ->implode(', ');
+            ->sort()
+            ->values()
+            ->all();
 
         $from = Carbon::createFromFormat('H:i', $data['available_from'])->format('g:i A');
         $to   = Carbon::createFromFormat('H:i', $data['available_to'])->format('g:i A');
@@ -64,7 +65,8 @@ class OnboardingController extends Controller
             'latitude'         => $data['latitude'],
             'longitude'        => $data['longitude'],
             'preferred_radius' => $data['preferred_radius'],
-            'availability'     => "{$days} | {$from} - {$to}",
+            'available_dates'  => $dates,
+            'availability'     => "{$from} - {$to}",
         ]);
         if ($user->needsOnboarding()) {
             $user->onboarding_completed_at = now();

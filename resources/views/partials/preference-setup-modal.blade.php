@@ -2,16 +2,6 @@
     $user = auth()->user();
     $popularTags = app(\App\Services\PreferenceService::class)->getPopularTags(30);
     $radiusValue = (int) round((float) old('preferred_radius', $user->preferred_radius ?? 15));
-    $daysOfWeek = [
-        'Monday'    => 'Mon',
-        'Tuesday'   => 'Tue',
-        'Wednesday' => 'Wed',
-        'Thursday'  => 'Thu',
-        'Friday'    => 'Fri',
-        'Saturday'  => 'Sat',
-        'Sunday'    => 'Sun',
-    ];
-    $oldDays = (array) old('available_days', []);
     $initLat = old('latitude', $user->latitude);
     $initLng = old('longitude', $user->longitude);
 @endphp
@@ -151,25 +141,16 @@
                     </div>
                 </div>
 
-                <!-- 4. Available Days -->
+                <!-- 4. Available Dates -->
                 <div>
-                    <span class="block text-sm font-bold text-gray-900 mb-2">
-                        Available Days <span class="text-red-500">*</span>
+                    <span class="block text-sm font-bold text-gray-900 mb-1">
+                        Available Dates <span class="text-red-500">*</span>
                     </span>
-                    <div class="flex flex-wrap gap-2">
-                        @foreach($daysOfWeek as $fullDay => $shortLabel)
-                            <label class="cursor-pointer">
-                                <input type="checkbox"
-                                       name="available_days[]"
-                                       value="{{ $fullDay }}"
-                                       {{ in_array($fullDay, $oldDays, true) ? 'checked' : '' }}
-                                       class="peer sr-only">
-                                <span class="inline-flex items-center px-3.5 py-1.5 rounded-full border border-gray-200 bg-white text-xs font-semibold text-gray-700 transition-all peer-checked:bg-emerald-600 peer-checked:border-emerald-600 peer-checked:text-white hover:border-emerald-400">
-                                    {{ $shortLabel }}
-                                </span>
-                            </label>
-                        @endforeach
-                    </div>
+                    <p class="text-xs text-gray-500 mb-2">Pick one or more upcoming dates when you are available to volunteer.</p>
+                    @include('partials.availability-date-calendar', [
+                        'calendarId'   => 'onboarding-availability-calendar',
+                        'calendarUser' => $user,
+                    ])
                 </div>
 
                 <!-- 5. Available Time -->

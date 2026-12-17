@@ -53,17 +53,18 @@ class ContentBasedFilteringService
             $priority = $volunteer->primary_priority ?? 'availability';
 
             if ($priority === 'interests') {
-                $wSim  = 0.50; $wLoc = 0.25; $wTime = 0.15; $wDay = 0.10;
+                $wSim  = 0.50; $wLoc = 0.25; $wTime = 0.15; $wDate = 0.10;
             } elseif ($priority === 'location') {
-                $wSim  = 0.25; $wLoc = 0.50; $wTime = 0.15; $wDay = 0.10;
+                $wSim  = 0.25; $wLoc = 0.50; $wTime = 0.15; $wDate = 0.10;
             } else { // availability
-                $wSim  = 0.25; $wLoc = 0.25; $wTime = 0.30; $wDay = 0.20;
+                $wSim  = 0.25; $wLoc = 0.25; $wTime = 0.30; $wDate = 0.20;
             }
 
-            $hasAvailability = trim((string) $volunteer->availability) !== '';
+            $hasDates = count($volunteer->normalizedAvailableDates()) > 0;
+            $hasTime  = trim((string) $volunteer->availability) !== '';
 
-            $sDay  = $hasAvailability ? ($this->dayMatches($volunteer, $event)  ? 1.0 : 0.0) : 0.5;
-            $sTime = $hasAvailability ? ($this->timeMatches($volunteer, $event) ? 1.0 : 0.0) : 0.5;
+            $sDate = $hasDates ? ($this->dateMatches($volunteer, $event) ? 1.0 : 0.0) : 0.5;
+            $sTime = $hasTime  ? ($this->timeMatches($volunteer, $event) ? 1.0 : 0.0) : 0.5;
 
             // Similarity is binary: any token overlap earns the full weight.
             $eventFeatures = $this->buildEventFeatures($event);
@@ -84,7 +85,7 @@ class ContentBasedFilteringService
             $finalScore = ($sSim  * $wSim)
                         + ($sLoc  * $wLoc)
                         + ($sTime * $wTime)
-                        + ($sDay  * $wDay);
+                        + ($sDate * $wDate);
 
             Log::info('[CBF] Event score for volunteer #' . $volunteer->id, [
                 'event'          => $event->title,
@@ -93,8 +94,8 @@ class ContentBasedFilteringService
                 's_similarity'   => $sSim,
                 's_location'     => $sLoc,
                 's_time'         => $sTime,
-                's_day'          => $sDay,
-                'weights'        => compact('wSim', 'wLoc', 'wTime', 'wDay'),
+                's_date'         => $sDate,
+                'weights'        => compact('wSim', 'wLoc', 'wTime', 'wDate'),
                 'final_score'    => round($finalScore, 4),
                 'user_features'  => $volunteerFeatures,
                 'event_features' => $eventFeatures,
@@ -212,17 +213,20 @@ class ContentBasedFilteringService
     /**
      * Calculate Availability Score
      * Uses dynamic weight assigned from priority planner
-     * Enforces Days + Times (checking event end_time)
+     * Enforces Dates + Times (checking event end_time)
      */
     private function calculateAvailabilityScore(User $user, Event $event, float $weight = 0.50): float
     {
-        if (empty($user->availability)) {
+        $hasDates = count($user->normalizedAvailableDates()) > 0;
+        $hasTime  = trim((string) $user->availability) !== '';
+
+        if (!$hasDates && !$hasTime) {
             return $weight * 0.50;
         }
 
-        $met   = ($this->dayMatches($user, $event) ? 1 : 0)
-               + ($this->timeMatches($user, $event) ? 1 : 0);
-        $score = ($met / 2) * $weight;
+        $dateScore = $hasDates ? ($this->dateMatches($user, $event) ? 1 : 0) : 0.5;
+        $timeScore = $hasTime  ? ($this->timeMatches($user, $event) ? 1 : 0) : 0.5;
+        $score     = (($dateScore + $timeScore) / 2) * $weight;
 
         // Existing experience modifier — keep it here only.
         if ($user->experience_level && $event->skills_preferred) {
@@ -239,30 +243,11 @@ class ContentBasedFilteringService
         return $score;
     }
 
-    private function dayMatches(User $user, Event $event): bool
+    private function dateMatches(User $user, Event $event): bool
     {
-        $availText  = strtolower((string) $user->availability);
-        $eventStart = $event->date->copy()->setTimezone(config('app.timezone'));
+        $eventDate = $event->date->copy()->setTimezone(config('app.timezone'))->toDateString();
 
-        $dayKeywords = ['monday','tuesday','wednesday','thursday','friday',
-                        'saturday','sunday','weekend','weekday','any','flexible'];
-
-        $hasDayInfo = false;
-        foreach ($dayKeywords as $kw) {
-            if (str_contains($availText, $kw)) { $hasDayInfo = true; break; }
-        }
-
-        if (!$hasDayInfo) return true; // time-only availability = any day
-        if (str_contains($availText, 'weekend')) return $eventStart->isWeekend();
-        if (str_contains($availText, 'weekday')) return $eventStart->isWeekday();
-        if (str_contains($availText, 'any') || str_contains($availText, 'flexible')) return true;
-
-        $eventDay = strtolower($eventStart->format('l'));
-        foreach (['monday','tuesday','wednesday','thursday','friday','saturday','sunday'] as $day) {
-            if (str_contains($availText, $day) && $eventDay === $day) return true;
-        }
-
-        return false;
+        return in_array($eventDate, $user->normalizedAvailableDates(), true);
     }
 
     private function timeMatches(User $user, Event $event): bool

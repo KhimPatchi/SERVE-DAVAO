@@ -238,47 +238,20 @@
                     </div>
                     <div>
                         <h2 class="text-xl font-bold text-gray-900">When Are You Available?</h2>
-                        <p class="text-sm text-gray-500">Pick your days and time window</p>
+                        <p class="text-sm text-gray-500">Pick your available dates and time window</p>
                     </div>
                 </div>
 
-                {{-- Hidden input that stores the composed string for the backend --}}
+                {{-- Hidden input that stores the composed time-window string for the backend --}}
                 <input type="hidden" name="availability" :value="composed">
 
-                {{-- Day Toggles --}}
+                {{-- Specific Date Calendar --}}
                 <div class="mb-6">
-                    <p class="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3">Days</p>
-                    <div class="flex flex-wrap gap-2">
-                        <template x-for="day in days" :key="day.short">
-                            <button type="button"
-                                    @click="toggleDay(day.short)"
-                                    :class="selectedDays.includes(day.short)
-                                        ? 'bg-emerald-500 border-emerald-500 text-white shadow-md shadow-emerald-100'
-                                        : 'bg-white border-gray-200 text-gray-600 hover:border-emerald-400 hover:text-emerald-600'"
-                                    class="px-4 py-2 rounded-full border-2 text-sm font-semibold transition-all duration-200 select-none">
-                                <span x-text="day.label"></span>
-                            </button>
-                        </template>
-                    </div>
-                    {{-- Quick presets --}}
-                    <div class="flex flex-wrap gap-2 mt-3">
-                        <button type="button" @click="applyPreset('weekdays')"
-                                class="text-xs px-3 py-1 rounded-full border border-dashed border-gray-300 text-gray-500 hover:border-emerald-400 hover:text-emerald-600 transition-all">
-                            ⚡ Weekdays
-                        </button>
-                        <button type="button" @click="applyPreset('weekends')"
-                                class="text-xs px-3 py-1 rounded-full border border-dashed border-gray-300 text-gray-500 hover:border-emerald-400 hover:text-emerald-600 transition-all">
-                            🌅 Weekends
-                        </button>
-                        <button type="button" @click="applyPreset('everyday')"
-                                class="text-xs px-3 py-1 rounded-full border border-dashed border-gray-300 text-gray-500 hover:border-emerald-400 hover:text-emerald-600 transition-all">
-                            📅 Everyday
-                        </button>
-                        <button type="button" @click="applyPreset('clear')"
-                                class="text-xs px-3 py-1 rounded-full border border-dashed border-red-200 text-red-400 hover:border-red-400 hover:text-red-500 transition-all">
-                            ✕ Clear
-                        </button>
-                    </div>
+                    <p class="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3">Available Dates</p>
+                    @include('partials.availability-date-calendar', [
+                        'calendarId'   => 'preferences-availability-calendar',
+                        'calendarUser' => $user,
+                    ])
                 </div>
 
                 {{-- Time Range --}}
@@ -446,7 +419,7 @@
                 <div x-show="!composed"
                      class="flex items-center gap-2 px-4 py-2.5 bg-gray-50 border border-dashed border-gray-200 rounded-xl text-sm text-gray-400">
                     <i class="bi bi-info-circle"></i>
-                    Select days and/or a time window above
+                    Select a time window above
                 </div>
             </div>
 
@@ -607,16 +580,6 @@
     function availabilityPicker(savedValue) {
         return {
             // ── State ──────────────────────────────────────────
-            days: [
-                { short: 'Mon', label: 'Mon' },
-                { short: 'Tue', label: 'Tue' },
-                { short: 'Wed', label: 'Wed' },
-                { short: 'Thu', label: 'Thu' },
-                { short: 'Fri', label: 'Fri' },
-                { short: 'Sat', label: 'Sat' },
-                { short: 'Sun', label: 'Sun' },
-            ],
-            selectedDays: [],
             fromTime: '',
             toTime: '',
             composed: '',
@@ -648,25 +611,15 @@
                 this.timeSlots = slots;
             },
 
-            // Parse an existing saved string like "Mon, Wed | 8:00 AM – 5:00 PM"
-            // into selectedDays, fromTime, toTime
+            // Parse an existing saved string like "Mon, Wed | 8:00 AM – 5:00 PM" or "8:00 AM - 5:00 PM"
             parseExisting(val) {
                 if (!val) return;
 
-                // Split by "|" or "–" or "-" separating days from time range
                 const pipeIdx = val.indexOf('|');
-                let daysPart  = pipeIdx !== -1 ? val.slice(0, pipeIdx).trim() : val.trim();
-                let timePart  = pipeIdx !== -1 ? val.slice(pipeIdx + 1).trim() : '';
-
-                // Restore selected days
-                const dayNames = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-                dayNames.forEach(d => {
-                    if (daysPart.includes(d)) this.selectedDays.push(d);
-                });
+                const timePart = pipeIdx !== -1 ? val.slice(pipeIdx + 1).trim() : val.trim();
 
                 // Restore time range
                 if (timePart) {
-                    // Normalize "8:00 AM – 5:00 PM" or "8:00 AM - 5:00 PM"
                     const parts = timePart.split(/–|-/).map(s => s.trim());
                     if (parts[0]) this.fromTime = this.labelToValue(parts[0]);
                     if (parts[1]) this.toTime   = this.labelToValue(parts[1]);
@@ -676,31 +629,15 @@
             // Convert "8:00 AM" → "08:00" for select matching
             labelToValue(label) {
                 const found = this.timeSlots.find(t => t.label.toLowerCase() === label.toLowerCase());
-                return found ? found.value : '';
-            },
-
-            // ── Day toggling ───────────────────────────────────
-            toggleDay(short) {
-                const idx = this.selectedDays.indexOf(short);
-                if (idx === -1) this.selectedDays.push(short);
-                else            this.selectedDays.splice(idx, 1);
-                // Keep ordered Mon→Sun
-                const order = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-                this.selectedDays.sort((a,b) => order.indexOf(a) - order.indexOf(b));
-                this.compose();
-            },
-
-            // ── Presets ────────────────────────────────────────
-            applyPreset(preset) {
-                if (preset === 'weekdays')  this.selectedDays = ['Mon','Tue','Wed','Thu','Fri'];
-                if (preset === 'weekends')  this.selectedDays = ['Sat','Sun'];
-                if (preset === 'everyday')  this.selectedDays = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-                if (preset === 'clear') {
-                    this.selectedDays = [];
-                    this.fromTime = '';
-                    this.toTime   = '';
-                }
-                this.compose();
+                if (found) return found.value;
+                const match = label.trim().match(/^(\d{1,2}):(\d{2})\s*(am|pm)$/i);
+                if (!match) return '';
+                let h = parseInt(match[1], 10);
+                const m = parseInt(match[2], 10);
+                const ampm = match[3].toUpperCase();
+                if (ampm === 'PM' && h < 12) h += 12;
+                if (ampm === 'AM' && h === 12) h = 0;
+                return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
             },
 
             // ── Material Clock Picker State ────────────────────
@@ -813,20 +750,12 @@
 
             // ── Compose the final string ───────────────────────
             compose() {
-                const dayFull = {
-                    Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday',
-                    Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday'
-                };
-                const dayStr  = this.selectedDays.map(d => dayFull[d] || d).join(', ');
                 const fromLbl = this.formatTimeLabel(this.fromTime);
                 const toLbl   = this.formatTimeLabel(this.toTime);
 
-                let result = dayStr;
-                if (fromLbl || toLbl) {
-                    const timeRange = [fromLbl, toLbl].filter(Boolean).join(' – ');
-                    result = result ? `${result} | ${timeRange}` : timeRange;
-                }
-                this.composed = result;
+                this.composed = (fromLbl || toLbl)
+                    ? [fromLbl, toLbl].filter(Boolean).join(' - ')
+                    : '';
             },
 
             validateWindow() {

@@ -1,6 +1,7 @@
 <?php
 namespace App\Models;
 
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -12,7 +13,7 @@ class User extends Authenticatable
     protected $fillable = [
         'name', 'email', 'password', 'google_id', 'avatar', 'role', 'google_avatar',
         'phone', 'location', 'bio',
-        'preferences', 'interests', 'experience_level', 'availability',
+        'preferences', 'interests', 'experience_level', 'availability', 'available_dates',
         'latitude', 'longitude', 'preferred_radius', 'primary_priority',
         'onboarding_completed_at'
     ];
@@ -29,7 +30,8 @@ class User extends Authenticatable
         'password'                => 'hashed',
         'latitude'          => 'float',
         'longitude'         => 'float',
-        'preferred_radius'  => 'float',
+        'preferred_radius'        => 'float',
+        'available_dates'         => 'array',
     ];
 
     // RELATIONSHIPS
@@ -133,10 +135,70 @@ class User extends Authenticatable
     }
 
     /**
+     * Return valid, unique, ascending Y-m-d date strings from available_dates.
+     *
+     * @return array<int, string>
+     */
+    public function normalizedAvailableDates(): array
+    {
+        $raw = $this->available_dates;
+
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $tz = config('app.timezone');
+        $valid = [];
+
+        foreach ($raw as $entry) {
+            if (! is_string($entry)) {
+                continue;
+            }
+
+            $trimmed = trim($entry);
+            if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $trimmed)) {
+                continue;
+            }
+
+            $parsed = Carbon::createFromFormat('Y-m-d', $trimmed, $tz);
+            if (! $parsed || $parsed->format('Y-m-d') !== $trimmed) {
+                continue;
+            }
+
+            $valid[$trimmed] = $trimmed;
+        }
+
+        $dates = array_values($valid);
+        sort($dates);
+
+        return $dates;
+    }
+
+    /**
+     * Return normalized available dates that are today or in the future (app timezone).
+     *
+     * @return array<int, string>
+     */
+    public function futureAvailableDates(): array
+    {
+        $today = Carbon::now(config('app.timezone'))->toDateString();
+
+        return array_values(array_filter(
+            $this->normalizedAvailableDates(),
+            fn (string $date): bool => $date >= $today
+        ));
+    }
+
+    public function hasValidFutureAvailableDates(): bool
+    {
+        return count($this->futureAvailableDates()) > 0;
+    }
+
+    /**
      * Return the recommendation-required profile fields that are still incomplete.
      *
      * Matches the inputs consumed by ContentBasedFilteringService:
-     * preferences/interests, coordinates, preferred_radius, available days, and time range.
+     * preferences/interests, coordinates, preferred_radius, available dates, and time range.
      *
      * @return array<string, string>
      */
@@ -156,19 +218,15 @@ class User extends Authenticatable
             $missing['preferred_radius'] = 'Maximum travel distance';
         }
 
+        if (! $this->hasValidFutureAvailableDates()) {
+            $missing['available_dates'] = 'Available dates';
+        }
+
         $availability = (string) ($this->availability ?? '');
-        $hasDays = preg_match(
-            '/\b(mon|tue|wed|thu|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekends?|weekdays?|everyday|any|flexible)\b/i',
-            $availability
-        ) === 1;
         $hasTimeRange = preg_match(
             '/\d{1,2}(?::\d{2})?\s*(?:am|pm)\s*(?:to|-|–)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)/i',
             $availability
         ) === 1;
-
-        if (! $hasDays) {
-            $missing['available_days'] = 'Available days';
-        }
 
         if (! $hasTimeRange) {
             $missing['available_time_range'] = 'Available time range';

@@ -56,11 +56,15 @@ class ProfileController extends Controller
             'interests' => 'nullable|string|max:500',
             'experience_level' => 'nullable|in:beginner,intermediate,advanced',
             'availability' => ['nullable', 'string', 'max:255', new ValidAvailabilityWindow],
+            'available_dates' => ['nullable', 'array', 'max:365'],
+            'available_dates.*' => ['required', 'date_format:Y-m-d', 'after_or_equal:today', 'distinct'],
             'latitude' => 'nullable|numeric|between:-90,90',
             'longitude' => 'nullable|numeric|between:-180,180',
             'preferred_radius' => 'nullable|numeric|min:1|max:100',
             'primary_priority' => 'nullable|in:availability,interests,location'
-        ]);
+        ], $this->availableDatesMessages());
+
+        $this->applyAvailableDatesInput($request, $validated);
 
         $user->update($validated);
 
@@ -95,11 +99,15 @@ class ProfileController extends Controller
             'interests' => 'nullable|string|max:500',
             'experience_level' => 'nullable|in:beginner,intermediate,advanced',
             'availability' => ['nullable', 'string', 'max:255', new ValidAvailabilityWindow],
+            'available_dates' => ['nullable', 'array', 'max:365'],
+            'available_dates.*' => ['required', 'date_format:Y-m-d', 'after_or_equal:today', 'distinct'],
             'latitude' => 'nullable|numeric|between:-90,90',
             'longitude' => 'nullable|numeric|between:-180,180',
             'preferred_radius' => 'nullable|numeric|min:1|max:100',
             'primary_priority' => 'nullable|in:availability,interests,location'
-        ]);
+        ], $this->availableDatesMessages());
+
+        $this->applyAvailableDatesInput($request, $validated);
 
         auth()->user()->update($validated);
 
@@ -121,5 +129,33 @@ class ProfileController extends Controller
             'success' => true,
             'tags' => $tags
         ]);
+    }
+
+    /**
+     * Normalize available_dates when submitted, or preserve existing DB dates when omitted.
+     */
+    private function applyAvailableDatesInput(Request $request, array &$validated): void
+    {
+        if ($request->has('available_dates')) {
+            $validated['available_dates'] = collect($validated['available_dates'] ?? [])
+                ->unique()
+                ->sort()
+                ->values()
+                ->all();
+        } else {
+            unset($validated['available_dates']);
+        }
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function availableDatesMessages(): array
+    {
+        return [
+            'available_dates.*.date_format'    => 'Each selected date must be in YYYY-MM-DD format.',
+            'available_dates.*.after_or_equal' => 'Selected dates cannot be in the past.',
+            'available_dates.*.distinct'       => 'Duplicate dates are not allowed.',
+        ];
     }
 }

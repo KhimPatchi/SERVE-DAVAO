@@ -21,12 +21,18 @@ function cbfOrganizer(array $attrs = []): User
     return User::factory()->create($attrs);
 }
 
+function cbfDefaultEventStart(): Carbon
+{
+    return Carbon::tomorrow(config('app.timezone'))->setTime(9, 0);
+}
+
 function cbfVolunteer(array $attrs = []): User
 {
     return User::factory()->create(array_merge([
         'preferences'      => 'teaching, literacy',
         'interests'        => null,
-        'availability'     => 'Any day, 8:00AM-5:00PM',
+        'availability'     => '8:00AM-5:00PM',
+        'available_dates'  => [cbfDefaultEventStart()->toDateString()],
         'latitude'         => 7.0707,
         'longitude'        => 125.6131,
         'preferred_radius' => 2.0,
@@ -36,10 +42,7 @@ function cbfVolunteer(array $attrs = []): User
 
 function cbfEvent(User $organizer, array $attrs = []): Event
 {
-    $start = Carbon::tomorrow(config('app.timezone'))->setTime(9, 0);
-    if ($start->isSunday()) {
-        $start->addDay();
-    }
+    $start = cbfDefaultEventStart();
 
     return Event::create(array_merge([
         'title'               => 'Youth Teaching Camp',
@@ -60,11 +63,11 @@ function cbfEvent(User $organizer, array $attrs = []): Event
 
 // Scenario A — primary_priority = 'interests' (0.50 / 0.25 / 0.15 / 0.10)
 
-it('1. scores 1.000 under interests priority when similarity, location, time, and day all match', function () {
+it('1. scores 1.000 under interests priority when similarity, location, time, and date all match', function () {
     $organizer = cbfOrganizer();
     $volunteer = cbfVolunteer([
         'primary_priority' => 'interests',
-        'availability'     => 'Any day, 8:00AM-5:00PM',
+        'availability'     => '8:00AM-5:00PM',
     ]);
     cbfEvent($organizer);
 
@@ -78,7 +81,7 @@ it('2. scores 0.750 under interests priority when coordinates are outside radius
     $organizer = cbfOrganizer();
     $volunteer = cbfVolunteer([
         'primary_priority' => 'interests',
-        'availability'     => 'Any day, 8:00AM-5:00PM',
+        'availability'     => '8:00AM-5:00PM',
     ]);
     cbfEvent($organizer, [
         'latitude'  => 7.1707, // ~11 km outside 2 km radius
@@ -95,7 +98,7 @@ it('3. scores 0.850 under interests priority when time does not match', function
     $organizer = cbfOrganizer();
     $volunteer = cbfVolunteer([
         'primary_priority' => 'interests',
-        'availability'     => 'Any day, 8:00AM-9:00AM', // event is 09:00-11:00
+        'availability'     => '8:00AM-9:00AM', // event is 09:00-11:00
     ]);
     cbfEvent($organizer);
 
@@ -105,11 +108,12 @@ it('3. scores 0.850 under interests priority when time does not match', function
     expect($results->first()['match_score'])->toEqualWithDelta(0.850, 0.0001);
 });
 
-it('4. scores 0.900 under interests priority when day does not match', function () {
+it('4. scores 0.900 under interests priority when date does not match', function () {
     $organizer = cbfOrganizer();
     $volunteer = cbfVolunteer([
         'primary_priority' => 'interests',
-        'availability'     => 'Sunday, 8:00AM-5:00PM', // cbfEvent defaults to non-Sunday
+        'availability'     => '8:00AM-5:00PM',
+        'available_dates'  => [cbfDefaultEventStart()->copy()->addDays(4)->toDateString()],
     ]);
     cbfEvent($organizer);
 
@@ -152,7 +156,7 @@ it('6. scores 1.000 under location priority when all components match', function
     expect($results->first()['match_score'])->toEqualWithDelta(1.000, 0.0001);
 });
 
-it('7. scores 0.500 under location priority when outside radius and day+time match', function () {
+it('7. scores 0.500 under location priority when outside radius and date+time match', function () {
     $organizer = cbfOrganizer();
     $volunteer = cbfVolunteer([
         'primary_priority' => 'location',
@@ -183,11 +187,12 @@ it('8. scores 1.000 under availability priority when all components match', func
     expect($results->first()['match_score'])->toEqualWithDelta(1.000, 0.0001);
 });
 
-it('9. scores 0.550 under availability priority when only time matches and day+location fail', function () {
+it('9. scores 0.550 under availability priority when only time matches and date+location fail', function () {
     $organizer = cbfOrganizer();
     $volunteer = cbfVolunteer([
         'primary_priority' => 'availability',
-        'availability'     => 'Sunday, 8:00AM-5:00PM',
+        'availability'     => '8:00AM-5:00PM',
+        'available_dates'  => [cbfDefaultEventStart()->copy()->addDays(4)->toDateString()],
     ]);
     cbfEvent($organizer, [
         'latitude'  => 7.1707,
@@ -207,6 +212,7 @@ it('10. scores 0.875 when availability is null and location+similarity match und
     $volunteer = cbfVolunteer([
         'primary_priority' => 'interests',
         'availability'     => null,
+        'available_dates'  => null,
     ]);
     cbfEvent($organizer);
 
@@ -236,6 +242,7 @@ it('12. scores 0.750 when both availability and coordinates are null under inter
     $volunteer = cbfVolunteer([
         'primary_priority' => 'interests',
         'availability'     => null,
+        'available_dates'  => null,
         'latitude'         => null,
         'longitude'        => null,
     ]);
@@ -253,24 +260,26 @@ it('13. filters out score 0.55 and includes score 0.75 when match.threshold is 0
     config(['match.threshold' => 0.60]);
 
     $organizer = cbfOrganizer();
+    $passingStart = cbfDefaultEventStart()->copy()->addDays(3)->setTime(9, 0);
+
     $volunteer = cbfVolunteer([
         'primary_priority' => 'availability',
-        'availability'     => 'Sunday, 8:00AM-5:00PM',
+        'availability'     => '8:00AM-5:00PM',
+        'available_dates'  => [$passingStart->toDateString()],
     ]);
 
-    // Score 0.55: availability priority, time true, day false, coords outside
+    // Score 0.55: availability priority, time true, date false, coords outside
     cbfEvent($organizer, [
         'title'     => 'Low Score Teaching',
         'latitude'  => 7.1707,
         'longitude' => 125.6131,
     ]);
 
-    // Score 0.75: availability priority, time true, day true (Sunday), coords outside
-    $sunday = Carbon::tomorrow(config('app.timezone'))->next(Carbon::SUNDAY)->setTime(9, 0);
+    // Score 0.75: availability priority, time true, date true, coords outside
     cbfEvent($organizer, [
         'title'     => 'Passing Score Teaching',
-        'date'      => $sunday,
-        'end_time'  => $sunday->copy()->setTime(11, 0),
+        'date'      => $passingStart,
+        'end_time'  => $passingStart->copy()->setTime(11, 0),
         'latitude'  => 7.1707,
         'longitude' => 125.6131,
     ]);
@@ -288,10 +297,10 @@ it('14. includes event scoring exactly 0.60 when match.threshold is 0.60', funct
     $organizer = cbfOrganizer();
     $volunteer = cbfVolunteer([
         'primary_priority' => 'interests',
-        'availability'     => 'Any day, 8:00AM-9:00AM', // day true (0.10), time false (0.00)
+        'availability'     => '8:00AM-9:00AM', // date true (0.10), time false (0.00)
     ]);
 
-    // coords outside (0.00) + similarity (0.50) + day (0.10) = 0.600
+    // coords outside (0.00) + similarity (0.50) + date (0.10) = 0.600
     cbfEvent($organizer, [
         'latitude'  => 7.1707,
         'longitude' => 125.6131,
@@ -349,13 +358,13 @@ it('logs binary component flags and ignores event target_radius in volunteer sco
         's_similarity' => 1.0,
         's_location'   => 1.0,
         's_time'       => 1.0,
-        's_day'        => 1.0,
+        's_date'       => 1.0,
         'final_score'  => 1.0,
         'weights'      => [
             'wSim'  => 0.50,
             'wLoc'  => 0.25,
             'wTime' => 0.15,
-            'wDay'  => 0.10,
+            'wDate' => 0.10,
         ],
     ]);
 });

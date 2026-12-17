@@ -27,12 +27,17 @@ function makeSocialiteUser(string $id, string $email, string $name): SocialiteUs
 
 function validModalPayload(array $overrides = []): array
 {
+    $tz = config('app.timezone');
+
     return array_merge([
         'preferences'      => 'Teaching, Feeding',
         'latitude'         => 7.0707,
         'longitude'        => 125.6131,
         'preferred_radius' => 10,
-        'available_days'   => ['Wednesday', 'Monday'],
+        'available_dates'  => [
+            Carbon::now($tz)->addDays(3)->toDateString(),
+            Carbon::now($tz)->addDay()->toDateString(),
+        ],
         'available_from'   => '08:00',
         'available_to'     => '17:00',
     ], $overrides);
@@ -62,7 +67,8 @@ it('redirects new Google callback to dashboard with onboarding_completed_at null
         ->assertSee('id="pref-map"', false)
         ->assertSee('id="pref-geocoder"', false)
         ->assertSee('name="preferred_radius"', false)
-        ->assertSee('name="available_days[]"', false)
+        ->assertSee('name="available_dates[]"', false)
+        ->assertDontSee('name="available_days[]"', false)
         ->assertSee('name="available_from"', false)
         ->assertSee('name="available_to"', false)
         ->assertSee('id="preference-dismiss-form"', false);
@@ -145,13 +151,30 @@ it('hides the preference modal on profile pages, for verified organizers, and fo
         'latitude'         => 7.0707,
         'longitude'        => 125.6131,
         'preferred_radius' => 15,
-        'availability'     => 'Monday, Wednesday | 8:00 AM - 5:00 PM',
+        'available_dates'  => [Carbon::now(config('app.timezone'))->addDays(2)->toDateString()],
+        'availability'     => '8:00 AM - 5:00 PM',
     ]);
 
     $this->actingAs($complete)
         ->get(route('dashboard'))
         ->assertOk()
         ->assertDontSee('id="preference-setup-modal"', false);
+
+    $expiredOnly = User::factory()->create([
+        'preferences'      => 'Teaching',
+        'latitude'         => 7.0707,
+        'longitude'        => 125.6131,
+        'preferred_radius' => 15,
+        'available_dates'  => [Carbon::yesterday(config('app.timezone'))->toDateString()],
+        'availability'     => '8:00 AM - 5:00 PM',
+    ]);
+
+    expect($expiredOnly->hasCompletedRecommendationProfile())->toBeFalse();
+
+    $this->actingAs($expiredOnly)
+        ->get(route('dashboard'))
+        ->assertOk()
+        ->assertSee('id="preference-setup-modal"', false);
 });
 
 it('validates each required modal field, does not save on failure, and reopens modal on redirect', function (string $field, array $overrides) {
@@ -179,7 +202,18 @@ it('validates each required modal field, does not save on failure, and reopens m
     'missing latitude'         => ['latitude', ['latitude' => null]],
     'missing longitude'        => ['longitude', ['longitude' => null]],
     'missing preferred_radius' => ['preferred_radius', ['preferred_radius' => null]],
-    'missing available_days'   => ['available_days', ['available_days' => []]],
+    'missing available_dates'  => ['available_dates', ['available_dates' => []]],
+    'past available_date'      => fn () => ['available_dates.0', ['available_dates' => [Carbon::yesterday(config('app.timezone'))->toDateString()]]],
+    'malformed available_date' => ['available_dates.0', ['available_dates' => ['12/25/2026']]],
+    'duplicate available_date' => fn () => [
+        'available_dates.1',
+        [
+            'available_dates' => [
+                Carbon::tomorrow(config('app.timezone'))->toDateString(),
+                Carbon::tomorrow(config('app.timezone'))->toDateString(),
+            ],
+        ],
+    ],
     'missing available_from'   => ['available_from', ['available_from' => '']],
     'missing available_to'     => ['available_to', ['available_to' => '']],
 ]);
@@ -214,17 +248,19 @@ it('rejects available_to earlier than or equal to available_from', function () {
     expect($user->fresh()->onboarding_completed_at)->toBeNull();
 });
 
-it('saves valid modal preferences with full day names, clears IDF cache, marks complete, and works with CBF', function () {
+it('saves valid modal preferences with sorted specific dates, clears IDF cache, marks complete, and works with CBF', function () {
     config(['match.threshold' => 0.60]);
     Cache::put('tfidf_idf_dictionary', ['idf' => ['stale' => 1.0], 'total_docs' => 1], 3600);
 
+    $tz = config('app.timezone');
     $organizer = User::factory()->create();
-    $nextMonday = Carbon::now(config('app.timezone'))->next(Carbon::MONDAY)->setTime(9, 0);
+    $eventStart = Carbon::now($tz)->addDays(2)->setTime(9, 0);
+    $laterDate  = Carbon::now($tz)->addDays(5)->toDateString();
     $event = Event::create([
-        'title'               => 'Monday Teaching Outreach',
+        'title'               => 'Teaching Outreach',
         'description'         => 'Teaching basic literacy.',
-        'date'                => $nextMonday,
-        'end_time'            => $nextMonday->copy()->setTime(11, 0),
+        'date'                => $eventStart,
+        'end_time'            => $eventStart->copy()->setTime(11, 0),
         'location'            => 'Davao City Center',
         'latitude'            => 7.0710,
         'longitude'           => 125.6135,
@@ -249,7 +285,7 @@ it('saves valid modal preferences with full day names, clears IDF cache, marks c
             'latitude'         => 7.0707,
             'longitude'        => 125.6131,
             'preferred_radius' => 10,
-            'available_days'   => ['Wednesday', 'Monday'],
+            'available_dates'  => [$laterDate, $eventStart->toDateString()],
             'available_from'   => '08:00',
             'available_to'     => '17:00',
         ]))
@@ -265,7 +301,8 @@ it('saves valid modal preferences with full day names, clears IDF cache, marks c
     expect($fresh->latitude)->toBe(7.0707);
     expect($fresh->longitude)->toBe(125.6131);
     expect($fresh->preferred_radius)->toBe(10.0);
-    expect($fresh->availability)->toBe('Monday, Wednesday | 8:00 AM - 5:00 PM');
+    expect($fresh->available_dates)->toBe([$eventStart->toDateString(), $laterDate]);
+    expect($fresh->availability)->toBe('8:00 AM - 5:00 PM');
     expect($fresh->hasCompletedRecommendationProfile())->toBeTrue();
 
     $this->actingAs($fresh)
@@ -360,7 +397,8 @@ it('shows modal for existing incomplete accounts and never shows it on completed
         'latitude'                => 7.0707,
         'longitude'               => 125.6131,
         'preferred_radius'        => 15,
-        'availability'            => 'Monday | 8:00 AM - 5:00 PM',
+        'available_dates'         => [Carbon::tomorrow(config('app.timezone'))->toDateString()],
+        'availability'            => '8:00 AM - 5:00 PM',
     ]);
 
     $googleUser = makeSocialiteUser('google-complete-999', 'complete.existing@example.com', $existingComplete->name);

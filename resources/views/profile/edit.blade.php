@@ -475,9 +475,9 @@
                   <div class="px-6 pt-6 pb-4 border-b border-gray-100">
                     <div class="flex items-center gap-2">
                       <i class="bi bi-clock-fill text-emerald-500"></i>
-                      <label class="text-sm font-bold text-gray-900">Time &amp; Days Available</label>
+                      <label class="text-sm font-bold text-gray-900">Available Dates &amp; Time</label>
                     </div>
-                    <p class="text-xs text-gray-400 mt-1.5">Select your available days and time window.</p>
+                    <p class="text-xs text-gray-400 mt-1.5">Select your available dates and time window.</p>
                   </div>
                    <!-- Input Area -->
                    <div class="px-6 py-5">
@@ -486,25 +486,13 @@
                              id="availability"
                              :value="composed">
 
-                      <!-- Day Toggles -->
+                      <!-- Specific Date Calendar -->
                       <div class="mb-5">
-                        <label class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Days of Week</label>
-                        <div class="flex flex-wrap gap-1.5">
-                          <template x-for="day in days" :key="day.short">
-                            <button type="button"
-                                    @click="toggleDay(day.short)"
-                                    :class="selectedDays.includes(day.short) ? 'bg-emerald-600 border-emerald-600 text-white font-bold shadow-sm' : 'bg-gray-50 border-gray-200 text-gray-600 hover:border-emerald-400 hover:bg-emerald-50/50'"
-                                    class="px-3 py-1.5 rounded-lg border text-xs font-medium transition-all select-none">
-                              <span x-text="day.label"></span>
-                            </button>
-                          </template>
-                        </div>
-                        <div class="flex flex-wrap gap-1.5 mt-2.5">
-                          <button type="button" @click="applyPreset('weekdays')" class="text-[11px] px-2.5 py-0.5 rounded-full border border-gray-200 bg-gray-50 text-gray-600 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200 transition-all">Weekdays</button>
-                          <button type="button" @click="applyPreset('weekends')" class="text-[11px] px-2.5 py-0.5 rounded-full border border-gray-200 bg-gray-50 text-gray-600 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200 transition-all">Weekends</button>
-                          <button type="button" @click="applyPreset('everyday')" class="text-[11px] px-2.5 py-0.5 rounded-full border border-gray-200 bg-gray-50 text-gray-600 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200 transition-all">Everyday</button>
-                          <button type="button" @click="applyPreset('clear')" class="text-[11px] px-2.5 py-0.5 rounded-full border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 transition-all">Clear</button>
-                        </div>
+                        <label class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Available Dates</label>
+                        @include('partials.availability-date-calendar', [
+                            'calendarId'   => 'profile-edit-availability-calendar',
+                            'calendarUser' => $user,
+                        ])
                       </div>
 
                       <!-- Time Window Triggers -->
@@ -663,7 +651,7 @@
                         <span x-text="composed"></span>
                       </div>
                       <div x-show="!composed" class="p-2.5 rounded-xl bg-gray-50 border border-dashed border-gray-200 text-xs text-gray-400">
-                        Select days or time window above
+                        Select your time window above
                       </div>
 
                      <!-- Live AI Match Preview -->
@@ -1051,16 +1039,6 @@
   // ── Availability Picker (Alpine.js component for Edit Profile) ────────────
   function availabilityPickerEdit(savedValue) {
       return {
-          days: [
-              { short: 'Mon', label: 'Mon' },
-              { short: 'Tue', label: 'Tue' },
-              { short: 'Wed', label: 'Wed' },
-              { short: 'Thu', label: 'Thu' },
-              { short: 'Fri', label: 'Fri' },
-              { short: 'Sat', label: 'Sat' },
-              { short: 'Sun', label: 'Sun' },
-          ],
-          selectedDays: [],
           fromTime: '',
           toTime: '',
           composed: '',
@@ -1093,13 +1071,7 @@
           parseExisting(val) {
               if (!val) return;
               const pipeIdx = val.indexOf('|');
-              let daysPart  = pipeIdx !== -1 ? val.slice(0, pipeIdx).trim() : val.trim();
-              let timePart  = pipeIdx !== -1 ? val.slice(pipeIdx + 1).trim() : '';
-
-              const dayNames = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-              dayNames.forEach(d => {
-                  if (daysPart.toLowerCase().includes(d.toLowerCase())) this.selectedDays.push(d);
-              });
+              const timePart = pipeIdx !== -1 ? val.slice(pipeIdx + 1).trim() : val.trim();
 
               if (timePart) {
                   const parts = timePart.split(/–|-/).map(s => s.trim());
@@ -1110,29 +1082,15 @@
 
           labelToValue(label) {
               const found = this.timeSlots.find(t => t.label.toLowerCase() === label.toLowerCase());
-              return found ? found.value : '';
-          },
-
-          toggleDay(short) {
-              const idx = this.selectedDays.indexOf(short);
-              if (idx === -1) this.selectedDays.push(short);
-              else            this.selectedDays.splice(idx, 1);
-
-              const order = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-              this.selectedDays.sort((a,b) => order.indexOf(a) - order.indexOf(b));
-              this.compose();
-          },
-
-          applyPreset(preset) {
-              if (preset === 'weekdays')  this.selectedDays = ['Mon','Tue','Wed','Thu','Fri'];
-              if (preset === 'weekends')  this.selectedDays = ['Sat','Sun'];
-              if (preset === 'everyday')  this.selectedDays = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-              if (preset === 'clear') {
-                  this.selectedDays = [];
-                  this.fromTime = '';
-                  this.toTime   = '';
-              }
-              this.compose();
+              if (found) return found.value;
+              const match = label.trim().match(/^(\d{1,2}):(\d{2})\s*(am|pm)$/i);
+              if (!match) return '';
+              let h = parseInt(match[1], 10);
+              const m = parseInt(match[2], 10);
+              const ampm = match[3].toUpperCase();
+              if (ampm === 'PM' && h < 12) h += 12;
+              if (ampm === 'AM' && h === 12) h = 0;
+              return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
           },
 
           // ── Material Clock Picker State ────────────────────
@@ -1244,20 +1202,12 @@
           },
 
           compose() {
-              const dayFull = {
-                  Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday',
-                  Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday'
-              };
-              const dayStr  = this.selectedDays.map(d => dayFull[d] || d).join(', ');
               const fromLbl = this.formatTimeLabel(this.fromTime);
               const toLbl   = this.formatTimeLabel(this.toTime);
 
-              let result = dayStr;
-              if (fromLbl || toLbl) {
-                  const timeRange = [fromLbl, toLbl].filter(Boolean).join(' - ');
-                  result = result ? `${result} | ${timeRange}` : timeRange;
-              }
-              this.composed = result;
+              this.composed = (fromLbl || toLbl)
+                  ? [fromLbl, toLbl].filter(Boolean).join(' - ')
+                  : '';
 
               const hiddenEl = document.getElementById('availability');
               if (hiddenEl) {
