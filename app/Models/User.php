@@ -13,7 +13,8 @@ class User extends Authenticatable
         'name', 'email', 'password', 'google_id', 'avatar', 'role', 'google_avatar',
         'phone', 'location', 'bio',
         'preferences', 'interests', 'experience_level', 'availability',
-        'latitude', 'longitude', 'preferred_radius', 'primary_priority'
+        'latitude', 'longitude', 'preferred_radius', 'primary_priority',
+        'onboarding_completed_at'
     ];
 
     protected $hidden = [
@@ -23,8 +24,9 @@ class User extends Authenticatable
     protected $appends = ['avatar_url'];
 
     protected $casts = [
-        'email_verified_at' => 'datetime',
-        'password'          => 'hashed',
+        'email_verified_at'       => 'datetime',
+        'onboarding_completed_at' => 'datetime',
+        'password'                => 'hashed',
         'latitude'          => 'float',
         'longitude'         => 'float',
         'preferred_radius'  => 'float',
@@ -113,6 +115,16 @@ class User extends Authenticatable
     public function canCreateEvents(): bool
     {
         return $this->isVerifiedOrganizer();
+    }
+
+    public function needsOnboarding(): bool
+    {
+        return is_null($this->onboarding_completed_at);
+    }
+
+    public function hasPreferenceSignal(): bool
+    {
+        return filled($this->preferences) || filled($this->interests);
     }
 
     // CLEAN STATS METHODS

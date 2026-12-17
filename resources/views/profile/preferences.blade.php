@@ -1,6 +1,6 @@
-@extends ('layouts.sidebar.sidebar')
+@extends(($onboarding ?? false) ? 'layouts.onboarding' : 'layouts.sidebar.sidebar')
 
-@section ('title', 'Volunteer Preferences - ServeDavao')
+@section('title', ($onboarding ?? false) ? 'Set Up Your Preferences - ServeDavao' : 'Volunteer Preferences - ServeDavao')
 
 @push ('head')
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.css" rel="stylesheet">
@@ -42,13 +42,15 @@
     
     <!-- Header -->
     <div class="max-w-4xl mx-auto mb-10">
-        <nav class="flex items-center space-x-3 text-sm font-medium text-gray-400 mb-6">
-            <a href="{{ route('dashboard') }}" class="hover:text-purple-600 transition-colors">Dashboard</a>
-            <i class="bi bi-chevron-right text-[10px]"></i>
-            <a href="{{ route('profile.edit') }}" class="hover:text-purple-600 transition-colors">Profile</a>
-            <i class="bi bi-chevron-right text-[10px]"></i>
-            <span class="text-purple-600 font-bold">My Preferences</span>
-        </nav>
+        @if (!($onboarding ?? false))
+            <nav class="flex items-center space-x-3 text-sm font-medium text-gray-400 mb-6">
+                <a href="{{ route('dashboard') }}" class="hover:text-purple-600 transition-colors">Dashboard</a>
+                <i class="bi bi-chevron-right text-[10px]"></i>
+                <a href="{{ route('profile.edit') }}" class="hover:text-purple-600 transition-colors">Profile</a>
+                <i class="bi bi-chevron-right text-[10px]"></i>
+                <span class="text-purple-600 font-bold">My Preferences</span>
+            </nav>
+        @endif
 
         <div>
             <h1 class="text-4xl font-black text-gray-900 tracking-tight leading-tight mb-2">My Volunteer Preferences</h1>
@@ -87,7 +89,7 @@
     @endif
 
     <!-- Main Form -->
-    <form action="{{ route('profile.preferences.update') }}" method="POST" class="max-w-4xl mx-auto"
+    <form action="{{ ($onboarding ?? false) ? route('onboarding.preferences.store') : route('profile.preferences.update') }}" method="POST" class="max-w-4xl mx-auto"
           x-data="{ availabilityInvalid: false }"
           @availability-window-invalid.window="availabilityInvalid = $event.detail.invalid"
           @submit="if (availabilityInvalid) { $event.preventDefault(); }">
@@ -532,20 +534,32 @@
         </div>
 
         <!-- Action Buttons -->
-        <div class="flex justify-between items-center">
-            <a href="{{ route('profile.edit') }}" 
-               class="px-6 h-12 flex items-center border border-gray-200 text-gray-500 rounded-xl hover:bg-gray-50 transition-all font-medium">
-                Cancel
-            </a>
-            <button type="submit" 
+        <div class="flex justify-between items-center gap-3">
+            @if ($onboarding)
+                <button type="submit" form="onboarding-skip-form"
+                        class="px-6 h-12 flex items-center border border-gray-200 text-gray-500 rounded-xl hover:bg-gray-50 transition-all font-medium">
+                    Skip for now
+                </button>
+            @else
+                <a href="{{ route('profile.edit') }}"
+                   class="px-6 h-12 flex items-center border border-gray-200 text-gray-500 rounded-xl hover:bg-gray-50 transition-all font-medium">
+                    Cancel
+                </a>
+            @endif
+            <button type="submit"
                     :disabled="availabilityInvalid"
                     :class="availabilityInvalid ? 'opacity-50 cursor-not-allowed' : ''"
                     class="px-8 h-12 bg-gradient-to-r from-purple-600 via-fuchsia-500 to-blue-600 hover:from-purple-700 hover:via-fuchsia-600 hover:to-blue-700 text-white rounded-xl shadow-lg shadow-purple-200 transition-all duration-300 transform hover:-translate-y-0.5 font-bold flex items-center gap-2">
                 <i class="bi bi-check-circle"></i>
-                Save Preferences
+                {{ $onboarding ? 'Save & Continue' : 'Save Preferences' }}
             </button>
         </div>
     </form>
+    @if ($onboarding)
+        <form id="onboarding-skip-form" method="POST" action="{{ route('onboarding.skip') }}">
+            @csrf
+        </form>
+    @endif
 </div>
 
 @push ('scripts')

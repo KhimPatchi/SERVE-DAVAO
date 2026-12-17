@@ -11,6 +11,7 @@ use App\Http\Controllers\EventC\EventController;
 use App\Http\Controllers\Verify\ProfileController;
 use App\Http\Controllers\Verify\OrganizerVerificationController;
 use App\Http\Controllers\FeedbackController;
+use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\SuggestionController;
 use App\Http\Controllers\ContactController;
 
@@ -57,8 +58,15 @@ Route::get('/help/share-location', fn() => view('help.share-location'))->name('h
 Route::get('/auth/google', [GoogleController::class, 'redirectToGoogle'])->name('google.login');
 Route::get('/auth/google/callback', [GoogleController::class, 'handleGoogleCallback'])->name('google.callback');
 
-// Protected routes (auth required) - ALL PROTECTED ROUTES GO HERE
+// Onboarding routes (auth required, without onboarding middleware)
 Route::middleware(['auth', 'verified', 'prevent-back-history'])->group(function () {
+    Route::get('/onboarding/preferences', [OnboardingController::class, 'show'])->name('onboarding.preferences');
+    Route::post('/onboarding/preferences', [OnboardingController::class, 'store'])->name('onboarding.preferences.store');
+    Route::post('/onboarding/skip', [OnboardingController::class, 'skip'])->name('onboarding.skip');
+});
+
+// Protected routes (auth required) - ALL PROTECTED ROUTES GO HERE
+Route::middleware(['auth', 'verified', 'prevent-back-history', 'onboarding'])->group(function () {
     // Dashboard - PROTECTED
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     

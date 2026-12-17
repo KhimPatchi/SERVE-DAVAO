@@ -76,6 +76,10 @@ class GoogleController extends Controller
             Auth::login($user, true);
             \Log::info('User logged in successfully');
 
+            if ($user->needsOnboarding()) {
+                return redirect()->route('onboarding.preferences');
+            }
+
             return redirect('/dashboard')->with('success', 'Successfully logged in with Google!');
 
         } catch (\Exception $e) {
