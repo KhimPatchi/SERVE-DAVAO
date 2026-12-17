@@ -33,12 +33,12 @@
      class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
 
     <div class="max-w-2xl w-full bg-white rounded-3xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden border border-gray-100 my-auto">
-        <div class="h-1.5 w-full bg-gradient-to-r from-purple-500 via-fuchsia-500 to-emerald-500 shrink-0"></div>
+        <div class="h-1.5 w-full bg-gradient-to-r from-emerald-500 via-emerald-600 to-teal-500 shrink-0"></div>
 
         <!-- Modal Header -->
         <div class="px-6 py-5 border-b border-gray-100 flex items-start justify-between gap-4 shrink-0">
             <div class="flex items-start gap-3">
-                <div class="w-10 h-10 rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
+                <div class="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
                     <i class="bi bi-stars text-lg"></i>
                 </div>
                 <div>
@@ -89,14 +89,14 @@
                            required
                            value="{{ old('preferences', $user->preferences) }}"
                            placeholder="e.g. Teaching, Feeding, Cleaning..."
-                           class="w-full h-11 px-4 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-200 focus:border-purple-500">
+                           class="w-full h-11 px-4 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-200 focus:border-emerald-500">
 
                     @if($popularTags->isNotEmpty())
                         <div id="pref-tag-cloud" class="flex flex-wrap gap-2 mt-3">
                             @foreach($popularTags as $tag)
                                 <button type="button"
                                         data-tag="{{ $tag['name'] }}"
-                                        class="pref-tag-chip px-3 py-1.5 rounded-full border border-gray-200 bg-white hover:border-purple-500 hover:bg-purple-50 text-xs font-medium text-gray-700 transition-all">
+                                        class="pref-tag-chip px-3 py-1.5 rounded-full border border-gray-200 bg-white hover:border-emerald-500 hover:bg-emerald-50 text-xs font-medium text-gray-700 transition-all">
                                     {{ $tag['name'] }}
                                 </button>
                             @endforeach
@@ -117,8 +117,8 @@
                     <div id="pref-geocoder" class="mb-2"></div>
                     <div id="pref-map" class="border border-gray-200 shadow-sm mb-2"></div>
 
-                    <div id="pref-coord-badge" class="{{ ($initLat && $initLng) ? '' : 'hidden' }} flex items-center gap-1.5 text-xs text-purple-700 font-medium">
-                        <i class="bi bi-geo-alt-fill text-purple-500"></i>
+                    <div id="pref-coord-badge" class="{{ ($initLat && $initLng) ? '' : 'hidden' }} flex items-center gap-1.5 text-xs text-emerald-700 font-medium">
+                        <i class="bi bi-geo-alt-fill text-emerald-500"></i>
                         <span id="pref-coord-text">
                             @if($initLat && $initLng)
                                 Location: {{ number_format((float) $initLat, 5) }}, {{ number_format((float) $initLng, 5) }}
@@ -210,7 +210,7 @@
             </button>
             <button type="submit"
                     form="preference-setup-form"
-                    class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-gradient-to-r from-purple-600 via-fuchsia-500 to-blue-600 hover:from-purple-700 hover:via-fuchsia-600 hover:to-blue-700 text-white text-sm font-bold rounded-xl shadow-md transition-all">
+                    class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-sm font-bold rounded-xl shadow-md shadow-emerald-100 transition-all">
                 <i class="bi bi-check-circle"></i>
                 Save Preferences
             </button>
@@ -265,9 +265,9 @@
         const active = new Set(parseTags(activitiesInput.value).map(t => t.toLowerCase()));
         tagChips.forEach(chip => {
             const isSelected = active.has(chip.dataset.tag.toLowerCase());
-            chip.classList.toggle('border-purple-500', isSelected);
-            chip.classList.toggle('bg-purple-100', isSelected);
-            chip.classList.toggle('text-purple-700', isSelected);
+            chip.classList.toggle('border-emerald-500', isSelected);
+            chip.classList.toggle('bg-emerald-100', isSelected);
+            chip.classList.toggle('text-emerald-700', isSelected);
             chip.classList.toggle('border-gray-200', !isSelected);
             chip.classList.toggle('bg-white', !isSelected);
             chip.classList.toggle('text-gray-700', !isSelected);
@@ -324,7 +324,7 @@
         zoom: (initLat && initLng) ? 14 : 11
     });
 
-    const marker = new mapboxgl.Marker({ color: '#8b5cf6', draggable: true })
+    const marker = new mapboxgl.Marker({ color: '#059669', draggable: true })
         .setLngLat(startCenter)
         .addTo(map);
 
