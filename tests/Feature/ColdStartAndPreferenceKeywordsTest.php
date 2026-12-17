@@ -31,7 +31,6 @@ function createActiveEvent(User $organizer, array $overrides = []): Event
         'organizer_id'        => $organizer->id,
         'organizer_name'      => $organizer->name,
         'status'              => 'active',
-        'skills_preferred'    => 'Teaching',
     ], $overrides));
 }
 
@@ -44,20 +43,25 @@ it('shortens and deduplicates automatically suggested preference keywords from a
     $organizer = User::factory()->create();
 
     createActiveEvent($organizer, [
-        'title'            => 'Feeding Day 1',
-        'skills_preferred' => 'Feeding program',
+        'title'       => 'Feeding Day 1',
+        'description' => 'Feeding program',
     ]);
     createActiveEvent($organizer, [
-        'title'            => 'Feeding Day 2',
-        'skills_preferred' => 'Feeding, Feeding Program for People',
+        'title'       => 'Feeding Day 2',
+        'description' => 'Feeding, Feeding Program for People',
     ]);
     createActiveEvent($organizer, [
-        'title'            => 'Literacy Drive',
-        'skills_preferred' => 'TEACHING, Teaching Elementary School Students',
+        'title'       => 'Literacy Drive',
+        'description' => 'TEACHING, Teaching Elementary School Students',
     ]);
     createActiveEvent($organizer, [
-        'title'            => 'Reforestation',
-        'skills_preferred' => 'Community Tree Planting Activity, Basic First Aid Training and Medical Assistance',
+        'title'       => 'Reforestation',
+        'description' => 'Community Tree Planting Activity, Basic First Aid Training and Medical Assistance',
+    ]);
+    createActiveEvent($organizer, [
+        'title'       => 'Pending Cooking Class',
+        'description' => 'Cooking for beginners.',
+        'status'      => 'pending',
     ]);
 
     $preferenceService->clearCache();
@@ -67,7 +71,9 @@ it('shortens and deduplicates automatically suggested preference keywords from a
     expect($tagMap)->toBe([
         'Feeding'       => 2,
         'First Aid'     => 1,
+        'Literacy'      => 1,
         'Medical'       => 1,
+        'Reforestation' => 1,
         'Teaching'      => 1,
         'Tree Planting' => 1,
     ]);
@@ -80,12 +86,12 @@ it('uses short consistent keywords in activity-based suggestions and skips alrea
     ]);
 
     $event1 = createActiveEvent($organizer, [
-        'title'            => 'Feeding Outreach',
-        'skills_preferred' => 'TEACHING, Feeding Program',
+        'title'       => 'Feeding Outreach',
+        'description' => 'TEACHING, Feeding Program',
     ]);
     $event2 = createActiveEvent($organizer, [
-        'title'            => 'Coastal Cleanup',
-        'skills_preferred' => 'Cleaning Coastal Road Area, Feeding',
+        'title'       => 'Coastal Cleanup',
+        'description' => 'Cleaning Coastal Road Area, Feeding',
     ]);
 
     EventVolunteer::create([
@@ -101,7 +107,7 @@ it('uses short consistent keywords in activity-based suggestions and skips alrea
 
     $suggested = app(PreferenceService::class)->getSuggestedPreferences($volunteer->id)->all();
 
-    expect($suggested)->toBe(['Feeding', 'Cleaning']);
+    expect($suggested)->toBe(['Feeding', 'Cleaning', 'Coastal Cleanup']);
 });
 
 it('keeps shortened preference keywords compatible with the CBF recommendation algorithm', function () {
@@ -109,13 +115,12 @@ it('keeps shortened preference keywords compatible with the CBF recommendation a
 
     $organizer = User::factory()->create();
     $event = createActiveEvent($organizer, [
-        'title'            => 'Community Feeding Outreach',
-        'description'      => 'Helping serve warm meals.',
-        'date'             => now()->addDays(2)->setTime(9, 0),
-        'end_time'         => now()->addDays(2)->setTime(11, 0),
-        'skills_preferred' => 'Feeding Program',
-        'latitude'         => 7.0707,
-        'longitude'        => 125.6131,
+        'title'       => 'Community Feeding Outreach',
+        'description' => 'Helping serve warm meals.',
+        'date'        => now()->addDays(2)->setTime(9, 0),
+        'end_time'    => now()->addDays(2)->setTime(11, 0),
+        'latitude'    => 7.0707,
+        'longitude'   => 125.6131,
     ]);
 
     $tags = app(PreferenceService::class)->getPopularTags(10);

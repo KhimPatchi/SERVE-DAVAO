@@ -198,19 +198,6 @@
                                         <p class="mt-2 text-sm text-red-500 font-medium">{{ $message }}</p>
                                     @enderror
                                 </div>
-
-                                <!-- Preferred Skills -->
-                                <div>
-                                    <label for="skills_preferred" class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2.5 pl-1">
-                                        Event Context <span class="text-gray-400 font-normal normal-case ml-1">(Optional)</span>
-                                    </label>
-                                    <input type="text" 
-                                           id="skills_preferred" 
-                                           name="skills_preferred"
-                                           value="{{ old('skills_preferred', $event->skills_preferred) }}"
-                                           class="w-full h-14 px-5 text-base font-medium border-gray-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all placeholder:text-gray-300"
-                                           placeholder="e.g. First Aid, Teaching, Driving">
-                                </div>
                             </div>
                         </div>
 

@@ -12,7 +12,7 @@ class PreferenceService
 {
     /**
      * Stop words and generic event/platform filler words removed when shortening
-     * preference keywords extracted from event skills_preferred.
+     * preference keywords extracted from event title and description.
      *
      * @var array<int, string>
      */
@@ -26,6 +26,15 @@ class PreferenceService
         'training', 'assistance', 'support', 'work', 'help', 'helping', 'join',
         'needed', 'preferred', 'skill', 'skills', 'basic', 'general', 'various',
         'local', 'davao', 'city', 'philippines', 'people', 'individuals', 'others',
+        'will', 'would', 'can', 'could', 'should', 'may', 'might', 'must',
+        'please', 'bring', 'wear', 'need', 'needs', 'participants',
+        'participant', 'attendees', 'register', 'registration', 'venue', 'date',
+        'time', 'day', 'days', 'today', 'tomorrow', 'welcome', 'come', 'us',
+        'you', 'we', 'they', 'this', 'that', 'these', 'those', 'have', 'has',
+        'had', 'do', 'does', 'did', 'not', 'no', 'so', 'if', 'then', 'than',
+        'also', 'more', 'most', 'some', 'any', 'each', 'every', 'about',
+        'over', 'under', 'after', 'before', 'during', 'through', 'between',
+        'where', 'when', 'who', 'what', 'why', 'how',
     ];
 
     /**
@@ -37,10 +46,8 @@ class PreferenceService
     {
         $allTags = Cache::remember('popular_preference_tags', 3600, function () {
             $counts = Event::active()
-                ->whereNotNull('skills_preferred')
-                ->where('skills_preferred', '!=', '')
-                ->pluck('skills_preferred')
-                ->flatMap(fn ($preferences) => $this->extractKeywords((string) $preferences)->unique())
+                ->get(['title', 'description'])
+                ->flatMap(fn (Event $event) => $this->extractEventKeywords($event))
                 ->countBy()
                 ->sortBy(fn ($count, $tag) => [-$count, $tag]);
 
@@ -100,18 +107,28 @@ class PreferenceService
             $existingKeywords = $this->extractKeywords((string) $user->preferences);
         }
 
-        $joinedEvents = EventVolunteer::where('volunteer_id', $userId)
-            ->join('events', 'events.id', '=', 'event_volunteers.event_id')
-            ->pluck('events.skills_preferred');
+        $joinedEventIds = EventVolunteer::where('volunteer_id', $userId)->pluck('event_id');
+        $joinedEvents = Event::whereIn('id', $joinedEventIds)->get(['title', 'description']);
 
         return $joinedEvents
-            ->flatMap(fn ($preferences) => $this->extractKeywords((string) ($preferences ?? ''))->unique())
+            ->flatMap(fn (Event $event) => $this->extractEventKeywords($event))
             ->reject(fn ($tag) => $existingKeywords->contains($tag))
             ->countBy()
             ->sortBy(fn ($count, $tag) => [-$count, $tag])
             ->take(5)
             ->keys()
             ->map(fn ($tag) => ucwords($tag))
+            ->values();
+    }
+
+    /**
+     * Extract normalized preference keywords from an event's title and description.
+     */
+    private function extractEventKeywords(Event $event): Collection
+    {
+        return $this->extractKeywords((string) $event->title)
+            ->merge($this->extractKeywords((string) $event->description))
+            ->unique()
             ->values();
     }
 
@@ -124,7 +141,7 @@ class PreferenceService
             return collect();
         }
 
-        $segments = preg_split('/\s*(?:,|;|\/|\||&|\band\b)\s*/i', $rawText) ?: [];
+        $segments = preg_split('/\s*(?:,|;|\/|\||&|\.|!|\?|:|\band\b|\r?\n)\s*/i', $rawText) ?: [];
 
         return collect($segments)
             ->map(fn ($segment) => $this->normalizeKeyword($segment))

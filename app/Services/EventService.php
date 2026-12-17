@@ -46,7 +46,6 @@ class EventService
         'longitude'           => $data['longitude'] ?? null,
         'target_radius'       => $data['target_radius'] ?? null,
         'required_volunteers' => $data['required_volunteers'],
-        'skills_preferred'    => $data['skills_preferred'] ?? null,
         'organizer_id'        => $freshOrganizer->id,
         'organizer_name'      => $freshOrganizer->name,
         'current_volunteers'  => 0,

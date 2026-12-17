@@ -240,22 +240,6 @@
                                         </div>
                                     @enderror
                                 </div>
-
-                                <!-- Preferred Skills (Optional for better matching) -->
-                                <div>
-                                    <label for="skills_preferred" class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2.5 pl-1">
-                                        Event Context <span class="text-gray-400 font-normal normal-case ml-1">(Optional - helps match interested volunteers)</span>
-                                    </label>
-                                    <input type="text" 
-                                           id="skills_preferred" 
-                                           name="skills_preferred"
-                                           value="{{ old('skills_preferred') }}"
-                                           class="w-full h-14 px-5 text-base font-medium border-gray-200 rounded-2xl focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 transition-all placeholder:text-gray-300 @error ('skills_preferred') border-red-500 bg-red-50 @enderror"
-                                           placeholder="e.g. First Aid, Teaching, Driving (not mandatory)">
-                                    @error ('skills_preferred')
-                                        <p class="mt-2 text-sm text-red-500 font-medium flex items-center"><i class="bi bi-exclamation-circle mr-1.5"></i>{{ $message }}</p>
-                                    @enderror
-                                </div>
                             </div>
                         </div>
 
@@ -418,7 +402,7 @@
                         </li>
                         <li class="flex gap-3 items-start">
                             <i class="bi bi-check-lg text-emerald-500 font-bold mt-1"></i>
-                            <span class="text-sm text-gray-600 font-medium">Adding preferred skills helps find interested volunteers.</span>
+                            <span class="text-sm text-gray-600 font-medium">Use specific activity words in your title and description for better matching.</span>
                         </li>
                         <li class="flex gap-3 items-start">
                             <i class="bi bi-check-lg text-emerald-500 font-bold mt-1"></i>

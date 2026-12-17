@@ -26,7 +26,6 @@ class EventRequest extends FormRequest
             'longitude'           => 'nullable|numeric|between:-180,180',
             'target_radius'       => 'nullable|numeric|min:1|max:100',
             'required_volunteers' => 'required|integer|min:1',
-            'skills_preferred'    => 'nullable|string|max:255',
             'event_image'         => 'nullable|image|mimes:jpeg,jpg,png,gif|max:5120',
         ];
     }

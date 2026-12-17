@@ -412,21 +412,17 @@ class ContentBasedFilteringService
     private function buildEventFeatures(Event $event)
     {
         $features = [];
-        
-        if (!empty($event->skills_preferred)) {
-            $features[] = $event->skills_preferred;
-        }
-        
+
         if (!empty($event->title)) {
             $features[] = $event->title;
         }
-        
+
         if (!empty($event->description)) {
             $features[] = $event->description;
         }
-        
+
         // Note: Location is excluded here as it's handled by Stage 1 priority
-        
+
         return implode(' ', $features);
     }
     

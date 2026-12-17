@@ -233,7 +233,6 @@ it('saves valid modal preferences with full day names, clears IDF cache, marks c
         'organizer_id'        => $organizer->id,
         'organizer_name'      => $organizer->name,
         'status'              => 'active',
-        'skills_preferred'    => 'Teaching',
     ]);
 
     $user = User::factory()->unonboarded()->create([
