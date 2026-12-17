@@ -136,9 +136,43 @@ class ConversationService
     }
 
     /**
+     * Send a direct message between two users and broadcast it
+     */
+    public function sendDirectMessage(User $sender, User $recipient, string $body): \App\Models\Message
+    {
+        $conversation = $this->findOrCreateDirectConversation($sender, $recipient);
+
+        $conversation->participants()->syncWithoutDetaching([
+            $sender->id    => ['last_read_at' => now()],
+            $recipient->id => ['last_read_at' => now()],
+        ]);
+
+        $message = $conversation->messages()->create([
+            'user_id' => $sender->id,
+            'message' => $body,
+        ]);
+
+        $message->load('conversation.participants');
+        $conversation->touch();
+
+        // Ensure the recipient sees this message as unread even if the conversation was just created.
+        $conversation->participants()->updateExistingPivot($recipient->id, [
+            'last_read_at' => $message->created_at->copy()->subSecond(),
+        ]);
+
+        try {
+            broadcast(new \App\Events\MessageSent($message));
+        } catch (\Throwable $e) {
+            \Log::warning('Direct message broadcast failed: ' . $e->getMessage());
+        }
+
+        return $message;
+    }
+
+    /**
      * Create a system message (e.g., "User joined the group")
      */
-    public function createSystemMessage(Conversation $conversation, string $message): void
+    public function createSystemMessage(Conversation $conversation, string $message, ?int $excludeUserId = null): void
     {
         $msg = $conversation->messages()->create([
             'user_id'           => null, // null = system message, no sender
@@ -150,7 +184,7 @@ class ConversationService
         $msg->load('conversation.participants');
 
         // Broadcast to all participants so they see the system message in real-time
-        broadcast(new \App\Events\MessageSent($msg));
+        broadcast(new \App\Events\MessageSent($msg, $excludeUserId));
     }
 
     /**

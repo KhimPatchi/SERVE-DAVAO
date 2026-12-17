@@ -72,7 +72,7 @@ class PollController extends Controller
         }
 
         try {
-            DB::transaction(function () use ($validated) {
+            $poll = DB::transaction(function () use ($validated) {
                 $poll = Poll::create([
                     'user_id'     => auth()->id(),
                     'title'       => $validated['title'],
@@ -86,11 +86,15 @@ class PollController extends Controller
                         $poll->options()->create(['label' => trim($label)]);
                     }
                 }
+
+                return $poll;
             });
         } catch (\Throwable $e) {
             Cache::forget($cacheKey);
             throw $e;
         }
+
+        app(\App\Services\NotificationService::class)->notifyPollCreated($poll);
 
         return redirect()->route('polls.index')
             ->with('success', 'Poll created! Volunteers can now vote.');

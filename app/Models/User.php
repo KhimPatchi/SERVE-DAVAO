@@ -78,6 +78,11 @@ class User extends Authenticatable
         return $this->hasMany(Message::class);
     }
 
+    public function userNotifications()
+    {
+        return $this->hasMany(UserNotification::class);
+    }
+
     // NEW: Organizer Verification Relationship
     public function organizerVerification()
     {

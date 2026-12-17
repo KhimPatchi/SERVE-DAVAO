@@ -45,6 +45,8 @@ class CloseAttendance extends Command
             // Mark event as completed
             $event->update(['status' => 'completed']);
 
+            app(\App\Services\NotificationService::class)->notifyEventCompleted($event);
+
             $totalNoShows += $noShowCount;
             $totalClosed++;
 

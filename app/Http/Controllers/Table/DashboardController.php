@@ -31,7 +31,7 @@ class DashboardController extends Controller
     // Get appropriate events based on user role
     if ($user->isVerifiedOrganizer()) {
         $events = $user->organizedEvents()
-                    ->withCount('volunteers')
+                    ->withCount(['volunteers' => fn ($q) => $q->where('status', '!=', 'cancelled')])
                     ->where('date', '>=', now())
                     ->orderBy('date', 'asc')
                     ->limit(3)

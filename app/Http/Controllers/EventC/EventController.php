@@ -7,6 +7,7 @@ use App\Http\Requests\EventRequest;
 use App\Models\Event;
 use App\Services\EventService;
 use App\Services\ContentBasedFilteringService;
+use App\Services\NotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -18,7 +19,8 @@ class EventController extends Controller
     
     public function __construct(
         private EventService $eventService,
-        private ContentBasedFilteringService $cbfService
+        private ContentBasedFilteringService $cbfService,
+        private NotificationService $notificationService
     ) {}
 
     public function index()
@@ -166,6 +168,8 @@ class EventController extends Controller
         try {
             $event = $this->eventService->createEvent($request->validated(), Auth::user());
 
+            $this->notificationService->notifyEventCreated($event);
+
             return redirect()->route('events.show', $event)
                              ->with('success', 'Event created successfully! It is now live and visible to volunteers.');
         } catch (\Exception $e) {
@@ -192,7 +196,27 @@ class EventController extends Controller
         }
 
         try {
+            $oldDate    = $event->date->copy();
+            $oldEndTime = $event->end_time?->copy();
+
             $this->eventService->updateEvent($event, $request->validated());
+
+            $relevant = [
+                'title', 'description', 'date', 'end_time', 'location',
+                'latitude', 'longitude', 'target_radius', 'required_volunteers', 'image',
+            ];
+
+            $changedFields = array_values(array_intersect($relevant, array_keys($event->getChanges())));
+
+            if (!empty($changedFields)) {
+                $this->notificationService->notifyEventUpdated(
+                    $event,
+                    Auth::user(),
+                    $oldDate,
+                    $oldEndTime,
+                    $changedFields
+                );
+            }
 
             return redirect()->route('events.show', $event)
                              ->with('success', 'Event updated successfully!');

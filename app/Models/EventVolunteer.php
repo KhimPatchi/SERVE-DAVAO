@@ -13,6 +13,7 @@ class EventVolunteer extends Model
         'event_id',
         'volunteer_id',
         'status',
+        'cancellation_reason',
         'hours_volunteered',
         'check_in_time',
     ];

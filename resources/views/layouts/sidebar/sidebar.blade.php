@@ -755,30 +755,55 @@
   <!-- Global Notification Toast Container -->
   <div id="toast-container" class="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 pointer-events-none"></div>
 
+  @auth
+    @include('partials.notification-bell')
+  @endauth
+
   <!-- Real-time Notification Script -->
   @auth
   <script>
     document.addEventListener('DOMContentLoaded', function() {
-        // ... (toast function remains same) ...
-        window.showNotification = function(title, message, avatarUrl) {
+        window.showNotification = function(title, message, avatarUrl, url = null) {
             const container = document.getElementById('toast-container');
             const toast = document.createElement('div');
             toast.className = 'bg-white border border-gray-100 shadow-lg rounded-xl p-4 flex items-start gap-3 w-80 transform transition-all duration-300 translate-x-full opacity-0 pointer-events-auto cursor-pointer hover:bg-gray-50';
-            
-            toast.innerHTML = `
-                <img src="${avatarUrl || '{{ asset('images/default-avatar.svg') }}'}" class="w-10 h-10 rounded-full object-cover border border-gray-200">
-                <div class="flex-1 min-w-0">
-                    <p class="text-sm font-semibold text-gray-900 truncate">${title}</p>
-                    <p class="text-xs text-gray-500 line-clamp-2">${message}</p>
-                </div>
-                <button onclick="this.parentElement.remove()" class="text-gray-400 hover:text-gray-600">
-                    <i class="bi bi-x"></i>
-                </button>
-            `;
-            
+
+            const img = document.createElement('img');
+            img.src = avatarUrl || '{{ asset('images/default-avatar.svg') }}';
+            img.className = 'w-10 h-10 rounded-full object-cover border border-gray-200';
+
+            const body = document.createElement('div');
+            body.className = 'flex-1 min-w-0';
+
+            const titleEl = document.createElement('p');
+            titleEl.className = 'text-sm font-semibold text-gray-900 truncate';
+            titleEl.textContent = title || '';
+
+            const msgEl = document.createElement('p');
+            msgEl.className = 'text-xs text-gray-500 line-clamp-2';
+            msgEl.textContent = message || '';
+
+            body.appendChild(titleEl);
+            body.appendChild(msgEl);
+
+            const closeBtn = document.createElement('button');
+            closeBtn.type = 'button';
+            closeBtn.className = 'text-gray-400 hover:text-gray-600';
+            const closeIcon = document.createElement('i');
+            closeIcon.className = 'bi bi-x';
+            closeBtn.appendChild(closeIcon);
+            closeBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                toast.remove();
+            });
+
+            toast.appendChild(img);
+            toast.appendChild(body);
+            toast.appendChild(closeBtn);
+
             toast.onclick = (e) => {
                 if (!e.target.closest('button')) {
-                    window.location.href = "{{ route('messages.index') }}";
+                    window.location.href = url || "{{ route('messages.index') }}";
                 }
             };
 
@@ -858,6 +883,30 @@
                         const hasLocation = e.latitude !== null && e.latitude !== undefined && e.longitude !== null && e.longitude !== undefined;
                         const previewText = hasLocation ? 'Shared a location' : (e.message || 'Sent an attachment');
                         window.showNotification(senderName, previewText, avatar);
+                    })
+                    .listen('.notification.created', (n) => {
+                        const badge = document.getElementById('notification-bell-badge');
+                        if (badge && typeof n.unread_count === 'number') {
+                            if (n.unread_count > 0) {
+                                badge.textContent = n.unread_count;
+                                badge.classList.remove('hidden');
+                                badge.classList.add('flex');
+                            } else {
+                                badge.classList.add('hidden');
+                                badge.classList.remove('flex');
+                            }
+                        } else if (typeof window.refreshNotificationBell === 'function') {
+                            window.refreshNotificationBell();
+                        }
+
+                        if (typeof window.refreshNotificationBell === 'function') {
+                            const dropdown = document.getElementById('notification-dropdown');
+                            if (dropdown && !dropdown.classList.contains('hidden')) {
+                                window.refreshNotificationBell();
+                            }
+                        }
+
+                        window.showNotification(n.title, n.message, null, n.url);
                     });
 
                 // Join presence channel to track online status system-wide

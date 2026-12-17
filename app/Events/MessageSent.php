@@ -20,7 +20,7 @@ class MessageSent implements ShouldBroadcastNow
     /**
      * Create a new event instance.
      */
-    public function __construct(Message $message)
+    public function __construct(Message $message, public ?int $excludeUserId = null)
     {
         $this->message = $message;
     }
@@ -47,6 +47,10 @@ class MessageSent implements ShouldBroadcastNow
         // Broadcast to each participant's private user channel for global notifications
         // Check if relation is loaded to avoid N+1 if possible, or just access it
         foreach ($this->message->conversation->participants->unique('id') as $participant) {
+            if ($this->excludeUserId && (int) $participant->id === (int) $this->excludeUserId) {
+                continue;
+            }
+
             // For system messages (user_id is null), notify ALL participants
             if ($this->message->user_id === null || (int)$participant->id !== (int)$this->message->user_id) {
                 $channels[] = new PrivateChannel('App.Models.User.' . $participant->id);

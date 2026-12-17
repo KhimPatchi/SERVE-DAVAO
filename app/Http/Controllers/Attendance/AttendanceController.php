@@ -152,6 +152,8 @@ class AttendanceController extends Controller
             VolunteerCompletedEvent::dispatch($event, $ev->volunteer);
         }
 
+        app(\App\Services\NotificationService::class)->notifyEventCompleted($event);
+
         // 4. Bust recommendation cache for ALL volunteers of this event
         //    so they immediately get fresh recommendations without needing to save profile.
         EventVolunteer::where('event_id', $event->id)

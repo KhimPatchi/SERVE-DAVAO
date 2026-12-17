@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Event;
 use App\Models\EventVolunteer;
 use App\Services\ConversationService;
+use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -18,8 +19,10 @@ class EventVolunteerController extends Controller
 {
     protected $conversationService;
 
-    public function __construct(ConversationService $conversationService)
-    {
+    public function __construct(
+        ConversationService $conversationService,
+        private NotificationService $notificationService
+    ) {
         $this->conversationService = $conversationService;
     }
 
@@ -84,21 +87,43 @@ class EventVolunteerController extends Controller
         }
 
         try {
-            // Create the volunteer registration
-            EventVolunteer::create([
-                'event_id' => $event->id,
-                'volunteer_id' => $user->id,
-                'status' => 'registered',
-                'hours_volunteered' => 0
-            ]);
+            $existing = EventVolunteer::where('event_id', $event->id)
+                ->where('volunteer_id', $user->id)
+                ->first();
+
+            if ($existing && !$existing->isCancelled()) {
+                return back()->with('error', 'You cannot rejoin this event.');
+            }
+
+            if ($existing) {
+                $existing->update([
+                    'status'              => 'registered',
+                    'cancellation_reason' => null,
+                    'hours_volunteered'   => 0,
+                    'check_in_time'       => null,
+                ]);
+            } else {
+                EventVolunteer::create([
+                    'event_id'          => $event->id,
+                    'volunteer_id'      => $user->id,
+                    'status'            => 'registered',
+                    'hours_volunteered' => 0,
+                ]);
+            }
 
             // Update event volunteer count
             $event->increment('current_volunteers');
+
+            if ($event->conversation) {
+                $event->conversation->addParticipant($user);
+            }
 
             Log::info("User {$user->id} joined event {$event->id}");
 
             // Clear recommendations cache so the list updates (excludes joined event)
             Cache::forget('recommendations_' . $user->id);
+
+            $this->notificationService->notifyVolunteerJoined($event, $user);
 
             return back()->with('success', 'Successfully joined the event!');
         } catch (\Exception $e) {
@@ -107,39 +132,51 @@ class EventVolunteerController extends Controller
         }
     }
 
-    public function leave(Event $event)
+    public function leave(Request $request, Event $event)
     {
         $user = Auth::user();
 
-        // Use model method for consistent validation
         if (!$event->canBeLeft($user->id)) {
             $reason = $this->getLeaveRejectionReason($event, $user->id);
             Log::info("BLOCKING LEAVE - {$reason}");
             return back()->with('error', $reason);
         }
 
+        $validated = $request->validate([
+            'reason' => 'required|string|max:500',
+        ]);
+
         try {
-            // Find and delete the registration
             $registration = EventVolunteer::where('event_id', $event->id)
                 ->where('volunteer_id', $user->id)
+                ->where('status', 'registered')
                 ->first();
 
-            if ($registration) {
-                $registration->delete();
-                
-                // Update event volunteer count
-                $event->decrement('current_volunteers');
-                
-                Log::info("User {$user->id} left event {$event->id}");
-
-                // Clear recommendations cache so the list updates
-                Cache::forget('recommendations_' . $user->id);
-
-                return back()->with('success', 'Successfully left the event.');
+            if (!$registration) {
+                return back()->with('error', 'You are not registered for this event.');
             }
 
-            return back()->with('error', 'You are not registered for this event.');
-        } catch (\Exception $e) {
+            $reason = trim($validated['reason']);
+
+            $registration->update([
+                'status'              => 'cancelled',
+                'cancellation_reason' => $reason,
+            ]);
+
+            $event->decrement('current_volunteers');
+
+            if ($event->conversation && $event->conversation->isParticipant($user)) {
+                $event->conversation->removeParticipant($user);
+            }
+
+            Log::info("User {$user->id} left event {$event->id}", ['reason' => $reason]);
+
+            Cache::forget('recommendations_' . $user->id);
+
+            $this->notificationService->notifyVolunteerCancelled($event, $user, $reason);
+
+            return back()->with('success', 'Successfully left the event.');
+        } catch (\Throwable $e) {
             Log::error('Leave event error: ' . $e->getMessage());
             return back()->with('error', 'Unable to leave the event. Please try again.');
         }

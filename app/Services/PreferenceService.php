@@ -107,7 +107,9 @@ class PreferenceService
             $existingKeywords = $this->extractKeywords((string) $user->preferences);
         }
 
-        $joinedEventIds = EventVolunteer::where('volunteer_id', $userId)->pluck('event_id');
+        $joinedEventIds = EventVolunteer::where('volunteer_id', $userId)
+            ->whereIn('status', ['registered', 'attended'])
+            ->pluck('event_id');
         $joinedEvents = Event::whereIn('id', $joinedEventIds)->get(['title', 'description']);
 
         return $joinedEvents

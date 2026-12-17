@@ -275,6 +275,15 @@ function handleBackNavigation() {
                                     <p class="text-red-800 font-semibold text-lg">{{ session('error') }}</p>
                                 </div>
                             @endif
+
+                            @if($errors->has('reason'))
+                                <div class="flex items-center gap-4 p-6 rounded-2xl bg-gradient-to-r from-red-50 to-rose-50 border border-red-200 shadow-sm feature-card">
+                                    <div class="w-10 h-10 rounded-full bg-red-500 flex items-center justify-center">
+                                        <i class="bi bi-exclamation-triangle text-white text-lg"></i>
+                                    </div>
+                                    <p class="text-red-800 font-semibold text-lg">{{ $errors->first('reason') }}</p>
+                                </div>
+                            @endif
                         </div>
 
                         <!-- Enhanced Action Buttons -->
@@ -618,6 +627,20 @@ function handleBackNavigation() {
             <span class="text-sm font-semibold text-gray-700 line-clamp-1">{{ $event->title }}</span>
         </div>
 
+        <div id="leave-reason-wrap" class="mb-4 text-left hidden">
+            <label for="leave-reason" class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2 pl-1">
+                Reason for leaving <span class="text-red-500">*</span>
+            </label>
+            <textarea id="leave-reason"
+                      name="reason"
+                      form="leave-form"
+                      rows="3"
+                      maxlength="500"
+                      required
+                      placeholder="Tell the organizer why you can't attend..."
+                      class="w-full px-4 py-3 text-sm border border-gray-200 rounded-xl focus:ring-4 focus:ring-red-500/10 focus:border-red-400">{{ old('reason') }}</textarea>
+        </div>
+
         <!-- Buttons -->
         <div class="flex gap-3">
             <button onclick="closeConfirmModal()"
@@ -650,7 +673,7 @@ const MODAL_CONFIG = {
         iconBg: 'bg-red-100',
         iconColor: 'text-red-600',
         title: 'Leave this Event?',
-        body: 'You will be removed from the volunteer list. You may be able to rejoin if spots are still available.',
+        body: 'Please provide a required reason for leaving. You will be removed from the volunteer list, though you may be able to rejoin if spots are still available.',
         btnText: 'Yes, Leave Event',
         btnClass: 'bg-red-500 hover:bg-red-600',
     },
@@ -667,6 +690,19 @@ function openConfirmModal(action) {
 
     document.getElementById('modal-title').textContent = cfg.title;
     document.getElementById('modal-body').textContent  = cfg.body;
+
+    const reasonWrap  = document.getElementById('leave-reason-wrap');
+    const reasonInput = document.getElementById('leave-reason');
+    if (reasonWrap && reasonInput) {
+        if (action === 'leave') {
+            reasonWrap.classList.remove('hidden');
+            reasonInput.required = true;
+        } else {
+            reasonWrap.classList.add('hidden');
+            reasonInput.required = false;
+            reasonInput.value = '';
+        }
+    }
 
     const btn = document.getElementById('modal-confirm-btn');
     btn.textContent = cfg.btnText;
@@ -690,8 +726,20 @@ function closeConfirmModal() {
 }
 
 function submitConfirmedForm() {
-    if (_pendingAction === 'join')  document.getElementById('join-form').submit();
-    if (_pendingAction === 'leave') document.getElementById('leave-form').submit();
+    if (_pendingAction === 'join') {
+        const form = document.getElementById('join-form');
+        if (form.requestSubmit) form.requestSubmit();
+        else form.submit();
+    }
+    if (_pendingAction === 'leave') {
+        const reasonInput = document.getElementById('leave-reason');
+        if (reasonInput && !reasonInput.reportValidity()) {
+            return;
+        }
+        const form = document.getElementById('leave-form');
+        if (form.requestSubmit) form.requestSubmit();
+        else form.submit();
+    }
 }
 
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeConfirmModal(); });

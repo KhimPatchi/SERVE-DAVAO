@@ -180,7 +180,9 @@ class Conversation extends Model
         $lastReadAt = $participant->pivot->last_read_at;
 
         return $this->messages()
-            ->where('user_id', '!=', $user->id) // Don't count own messages
+            ->where(function ($query) use ($user) {
+                $query->whereNull('user_id')->orWhere('user_id', '!=', $user->id);
+            })
             ->where(function ($query) use ($lastReadAt) {
                 if ($lastReadAt) {
                     $query->where('created_at', '>', $lastReadAt);

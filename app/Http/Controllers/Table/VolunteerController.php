@@ -96,6 +96,7 @@ class VolunteerController extends Controller
         // Filter: Event is done (past/completed) OR user is done (attended/completed)
         $attendedEvents = $user->allVolunteeringEvents()
             ->with(['organizer'])
+            ->where('event_volunteers.status', '!=', 'cancelled')
             ->where(function($query) {
                 $query->where('events.status', 'completed')
                       ->orWhere('events.date', '<', now());
@@ -113,7 +114,7 @@ class VolunteerController extends Controller
 
         $ongoingCount = $allParticipations->filter(function($e) use ($now) {
             // Very simple ongoing check: same day
-            return $e->status === 'active' && $e->date->isToday();
+            return $e->status === 'active' && $e->date->isToday() && $e->pivot->status !== 'cancelled';
         })->count();
 
         $completedCount = $attendedEvents->count();
@@ -140,7 +141,9 @@ class VolunteerController extends Controller
         $search = $request->input('search');
 
         // Base query builder for organized events
-        $baseQuery = $user->organizedEvents()->withCount('volunteers');
+        $baseQuery = $user->organizedEvents()->withCount([
+            'volunteers' => fn ($q) => $q->where('status', '!=', 'cancelled'),
+        ]);
 
         // Apply search filter if present
         if ($search) {

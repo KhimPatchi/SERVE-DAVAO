@@ -178,6 +178,11 @@ Route::middleware(['auth', 'verified', 'prevent-back-history'])->group(function 
         Route::get('/{conversation}/messages', fn(\App\Models\Conversation $conversation) => redirect()->route('messages.show', $conversation));
         Route::delete('/message/{message}', [\App\Http\Controllers\MessageController::class, 'destroy'])->name('delete');
     });
+
+    // NOTIFICATION ROUTES - PROTECTED
+    Route::get('/notifications', [\App\Http\Controllers\NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('/notifications/read-all', [\App\Http\Controllers\NotificationController::class, 'markAllAsRead'])->name('notifications.read-all');
+    Route::post('/notifications/{notification}/read', [\App\Http\Controllers\NotificationController::class, 'markAsRead'])->name('notifications.read');
 });
 
 /// Enhanced logout route

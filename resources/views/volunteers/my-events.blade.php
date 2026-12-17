@@ -49,6 +49,13 @@
         </div>
     </header>
 
+    @if($errors->has('reason'))
+        <div class="mb-6 flex items-center gap-3 rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm font-semibold text-red-700">
+            <i class="bi bi-exclamation-triangle-fill text-red-500"></i>
+            <span>{{ $errors->first('reason') }}</span>
+        </div>
+    @endif
+
     @php
         $completionRate = ($events->total() > 0 && isset($completedCount)) 
             ? round(($completedCount / $events->total()) * 100) 
@@ -445,6 +452,14 @@ if ($isOngoing) {
             <form :action="`/events/${leavingEventId}/leave`" method="POST">
                 @csrf
                 @method('DELETE')
+                <label for="my-events-leave-reason" class="block text-left text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Reason for leaving <span class="text-red-500">*</span></label>
+                <textarea id="my-events-leave-reason"
+                          name="reason"
+                          rows="3"
+                          maxlength="500"
+                          required
+                          placeholder="Tell the organizer why you can't attend..."
+                          class="w-full mb-4 px-4 py-3 text-sm border border-gray-200 rounded-xl focus:ring-4 focus:ring-red-500/10 focus:border-red-400">{{ old('reason') }}</textarea>
                 <button type="submit" class="w-full bg-red-600 text-white font-bold py-4 rounded-2xl hover:bg-red-700 transition-all shadow-lg shadow-red-600/20">
                     Yes, Cancel My Spot
                 </button>
