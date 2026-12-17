@@ -78,6 +78,11 @@ class OnboardingController extends Controller
         return redirect()->route('dashboard')->with('success', 'Your preferences have been saved!');
     }
 
+    public function show(): RedirectResponse
+    {
+        return redirect()->route('dashboard');
+    }
+
     public function dismiss(Request $request): RedirectResponse
     {
         session(['preferences_modal_dismissed' => true]);
