@@ -336,25 +336,20 @@
 
               <!-- Preferred Activities Card -->
               <div class="bg-white rounded-lg border border-gray-200 p-5">
-                <div class="flex items-center gap-2 mb-4">
-                  <i class="bi bi-tag-fill text-gray-700"></i>
-                  <label for="preferences" class="text-base font-medium text-gray-900">
+                <div class="flex items-center gap-2 mb-3">
+                  <i class="bi bi-tag-fill text-emerald-600"></i>
+                  <span class="text-base font-medium text-gray-900">
                     Preferred Activities
-                  </label>
+                  </span>
                 </div>
-                <!-- Single input that is directly submitted — no hidden field needed -->
-                <div class="relative">
-                  <input type="text"
-                         id="preferences"
-                         name="preferences"
-                         placeholder="e.g., teaching, tutoring, mentoring, environment, health..."
-                         value="{{ old('preferences', $user->preferences) }}"
-                         class="w-full px-4 py-2.5 border border-gray-300 rounded-lg text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all placeholder:text-gray-400">
-                </div>
-                <p class="mt-2 text-xs text-gray-500 flex items-center gap-1">
-                  <i class="bi bi-info-circle"></i>
-                  Separate multiple activities with commas. This is used to match you with relevant events.
+                <p class="mb-4 text-xs text-gray-500">
+                  Select one or more volunteer activities or add your own below. This is used to match you with relevant events.
                 </p>
+                @include('partials.preferred-activities-picker', [
+                    'pickerId'   => 'profile-edit-activities-picker',
+                    'hiddenId'   => 'preferences',
+                    'pickerUser' => $user,
+                ])
               </div>
               <!-- Experience & Availability Row -->
               <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">

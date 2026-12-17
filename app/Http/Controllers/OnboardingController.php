@@ -19,8 +19,8 @@ class OnboardingController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $validator = Validator::make($request->all(), [
-            'preferences'      => ['required', 'string', 'max:500'],
-            'latitude'         => ['required', 'numeric', 'between:-90,90'],
+            'preferences'       => ['required', 'string', 'max:1000'],
+            'latitude'          => ['required', 'numeric', 'between:-90,90'],
             'longitude'        => ['required', 'numeric', 'between:-180,180'],
             'preferred_radius' => ['required', 'numeric', 'min:1', 'max:100'],
             'available_dates'   => ['required', 'array', 'min:1', 'max:365'],
@@ -28,7 +28,7 @@ class OnboardingController extends Controller
             'available_from'    => ['required', 'date_format:H:i'],
             'available_to'      => ['required', 'date_format:H:i', 'after:available_from'],
         ], [
-            'preferences.required'             => 'Select or type at least one preferred activity.',
+            'preferences.required'             => 'Select at least one preferred activity or add your own.',
             'latitude.required'                => 'Please pin your base location on the map.',
             'longitude.required'               => 'Please pin your base location on the map.',
             'preferred_radius.required'        => 'Set how far you are willing to travel.',
@@ -50,6 +50,15 @@ class OnboardingController extends Controller
         }
 
         $data = $validator->validated();
+        $normalizedPreferences = $this->preferenceService->normalizePreferencesString($data['preferences']);
+
+        if ($normalizedPreferences === null) {
+            return back()
+                ->withErrors(['preferences' => 'Select at least one preferred activity or add your own.'])
+                ->withInput()
+                ->with('open_preferences_modal', true);
+        }
+
         $dates = collect($data['available_dates'])
             ->unique()
             ->sort()
@@ -61,7 +70,7 @@ class OnboardingController extends Controller
 
         $user = $request->user();
         $user->fill([
-            'preferences'      => $data['preferences'],
+            'preferences'      => $normalizedPreferences,
             'latitude'         => $data['latitude'],
             'longitude'        => $data['longitude'],
             'preferred_radius' => $data['preferred_radius'],

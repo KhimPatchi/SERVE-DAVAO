@@ -99,7 +99,7 @@
             <!-- Preferred Activities -->
             <div class="mb-10">
                 <div class="flex items-center gap-3 mb-4">
-                    <div class="w-10 h-10 rounded-xl bg-purple-50 flex items-center justify-center text-purple-600 text-xl">
+                    <div class="w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-600 text-xl">
                         <i class="bi bi-heart-fill"></i>
                     </div>
                     <div>
@@ -108,33 +108,11 @@
                     </div>
                 </div>
 
-                <!-- Dynamic Tag Cloud -->
-                <div class="mb-4">
-                    <div id="tag-cloud" class="flex flex-wrap gap-2">
-                        @foreach($popularTags as $tag)
-                            <button type="button"
-                                class="tag-button px-4 py-2 rounded-full border-2 border-gray-200 bg-white hover:border-purple-500 hover:bg-purple-50 transition-all duration-200 text-sm font-medium text-gray-700 hover:text-purple-700 relative group"
-                                data-tag="{{ $tag['name'] }}"
-                                style="font-size: {{ min(1 + ($tag['popularity'] / 100), 1.4) }}rem;">
-                                {{ $tag['name'] }}
-                                <span class="ml-1.5 text-xs text-gray-400 group-hover:text-purple-400">{{ $tag['event_count'] }}</span>
-                            </button>
-                        @endforeach
-                    </div>
-                </div>
-
-                <!-- Hidden input to store selected tags -->
-                <input type="hidden" name="preferences" id="preferences-input" value="{{ old('preferences', $user->preferences) }}">
-                
-                <!-- Custom tag input -->
-                <div class="mt-4">
-                    <input type="text" 
-                           id="custom-tag-input"
-                           placeholder="Add your own interests (comma-separated)..."
-                           class="w-full h-12 px-4 text-sm border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-200 focus:border-purple-500"
-                           value="{{ old('preferences', $user->preferences) }}">
-                    <p class="mt-2 text-xs text-gray-500">Click tags above or type your own, separated by commas</p>
-                </div>
+                @include('partials.preferred-activities-picker', [
+                    'pickerId'   => 'preferences-activities-picker',
+                    'hiddenId'   => 'preferences-input',
+                    'pickerUser' => $user,
+                ])
 
                 @if($suggestedPreferences->isNotEmpty())
                     <div class="mt-4 p-4 bg-blue-50 rounded-xl border border-blue-100">
@@ -523,59 +501,6 @@
 
 @push ('scripts')
 <script>
-    // Interactive tag cloud functionality
-    document.addEventListener('DOMContentLoaded', function() {
-        const tagButtons = document.querySelectorAll('.tag-button');
-        const hiddenInput = document.getElementById('preferences-input');
-        const customInput = document.getElementById('custom-tag-input');
-        
-        // Initialize selected tags from existing preferences
-        let selectedTags = new Set();
-        if (hiddenInput.value) {
-            hiddenInput.value.split(',').forEach(tag => selectedTags.add(tag.trim()));
-        }
-        
-        // Mark already selected tags as active
-        tagButtons.forEach(button => {
-            if (selectedTags.has(button.dataset.tag)) {
-                button.classList.add('border-purple-500', 'bg-purple-100', 'text-purple-700');
-                button.classList.remove('border-gray-200', 'bg-white');
-            }
-        });
-
-        // Tag button click handler
-        tagButtons.forEach(button => {
-            button.addEventListener('click', function() {
-                const tag = this.dataset.tag;
-                
-                if (selectedTags.has(tag)) {
-                    selectedTags.delete(tag);
-                    this.classList.remove('border-purple-500', 'bg-purple-100', 'text-purple-700');
-                    this.classList.add('border-gray-200', 'bg-white');
-                } else {
-                    selectedTags.add(tag);
-                    this.classList.add('border-purple-500', 'bg-purple-100', 'text-purple-700');
-                    this.classList.remove('border-gray-200', 'bg-white');
-                }
-                
-                updateInputs();
-            });
-        });
-
-        // Custom input handler
-        customInput.addEventListener('input', function() {
-            const customTags = this.value.split(',').map(tag => tag.trim()).filter(tag => tag);
-            selectedTags = new Set(customTags);
-            updateInputs();
-        });
-
-        function updateInputs() {
-            const tagsArray = Array.from(selectedTags);
-            hiddenInput.value = tagsArray.join(', ');
-            customInput.value = tagsArray.join(', ');
-        }
-    });
-
     // ── Availability Picker (Alpine.js component) ────────────────────────────
     function availabilityPicker(savedValue) {
         return {

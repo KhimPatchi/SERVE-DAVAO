@@ -52,7 +52,7 @@ class ProfileController extends Controller
             'location' => 'nullable|string|max:255',
             'bio' => 'nullable|string|max:1000',
             // Volunteer preferences (optional)
-            'preferences' => 'nullable|string|max:500',
+            'preferences' => 'nullable|string|max:1000',
             'interests' => 'nullable|string|max:500',
             'experience_level' => 'nullable|in:beginner,intermediate,advanced',
             'availability' => ['nullable', 'string', 'max:255', new ValidAvailabilityWindow],
@@ -65,6 +65,7 @@ class ProfileController extends Controller
         ], $this->availableDatesMessages());
 
         $this->applyAvailableDatesInput($request, $validated);
+        $this->applyNormalizedPreferencesInput($request, $validated);
 
         $user->update($validated);
 
@@ -95,7 +96,7 @@ class ProfileController extends Controller
             'phone' => 'nullable|string|max:20',
             'location' => 'nullable|string|max:255',
             'bio' => 'nullable|string|max:1000',
-            'preferences' => 'nullable|string|max:500',
+            'preferences' => 'nullable|string|max:1000',
             'interests' => 'nullable|string|max:500',
             'experience_level' => 'nullable|in:beginner,intermediate,advanced',
             'availability' => ['nullable', 'string', 'max:255', new ValidAvailabilityWindow],
@@ -108,6 +109,7 @@ class ProfileController extends Controller
         ], $this->availableDatesMessages());
 
         $this->applyAvailableDatesInput($request, $validated);
+        $this->applyNormalizedPreferencesInput($request, $validated);
 
         auth()->user()->update($validated);
 
@@ -144,6 +146,18 @@ class ProfileController extends Controller
                 ->all();
         } else {
             unset($validated['available_dates']);
+        }
+    }
+
+    /**
+     * Normalize submitted preferences when present, or leave existing DB value untouched when omitted.
+     */
+    private function applyNormalizedPreferencesInput(Request $request, array &$validated): void
+    {
+        if ($request->has('preferences')) {
+            $validated['preferences'] = $this->preferenceService->normalizePreferencesString($validated['preferences'] ?? null);
+        } else {
+            unset($validated['preferences']);
         }
     }
 

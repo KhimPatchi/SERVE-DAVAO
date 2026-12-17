@@ -11,6 +11,138 @@ use Illuminate\Support\Facades\Cache;
 class PreferenceService
 {
     /**
+     * Canonical fixed volunteer activities in display/storage order (label => emoji).
+     *
+     * @var array<string, string>
+     */
+    public const FIXED_ACTIVITIES = [
+        'Tree Planting'              => '🌳',
+        'Community Clean-Up'         => '🧹',
+        'Animal Welfare'             => '🐾',
+        'Education & Tutoring'       => '📚',
+        'Food Distribution'          => '🍱',
+        'Coastal Clean-Up'           => '🌊',
+        'Environmental Conservation' => '♻️',
+        'Charity & Donation Drives'  => '❤️',
+        'Health Outreach'            => '🩺',
+        'Community Development'      => '🏘️',
+        'Disaster Relief'            => '🚨',
+        'Community Gardening'        => '🌱',
+    ];
+
+    /**
+     * Matching & synonym keywords for each canonical activity.
+     * Used for both lazy legacy auto-mapping and CBF recommendation expansion.
+     *
+     * @var array<string, array<int, string>>
+     */
+    public const ACTIVITY_KEYWORDS = [
+        'Tree Planting' => [
+            'tree', 'trees', 'planting', 'plant', 'reforestation', 'seedling', 'seedlings',
+        ],
+        'Community Clean-Up' => [
+            'clean', 'cleanup', 'clean-up', 'cleaning', 'litter', 'sanitation',
+        ],
+        'Animal Welfare' => [
+            'animal', 'animals', 'pet', 'pets', 'stray', 'rescue', 'shelter', 'wildlife',
+        ],
+        'Education & Tutoring' => [
+            'education', 'educational', 'teaching', 'teach', 'teacher', 'tutoring',
+            'tutor', 'tutorial', 'literacy', 'mentoring', 'school', 'student',
+            'students', 'learning',
+        ],
+        'Food Distribution' => [
+            'food', 'feeding', 'feed', 'meal', 'meals', 'nutrition', 'hunger',
+            'distribute', 'distribution', 'grocery', 'groceries',
+        ],
+        'Coastal Clean-Up' => [
+            'coastal', 'coast', 'beach', 'shoreline', 'shore', 'ocean', 'sea',
+            'marine', 'river', 'cleanup', 'clean',
+        ],
+        'Environmental Conservation' => [
+            'environment', 'environmental', 'conservation', 'recycling', 'recycle',
+            'climate', 'sustainability', 'nature', 'ecology', 'waste',
+        ],
+        'Charity & Donation Drives' => [
+            'charity', 'donation', 'donations', 'donate', 'fundraising', 'drive', 'drives',
+        ],
+        'Health Outreach' => [
+            'health', 'medical', 'medicine', 'clinic', 'wellness', 'vaccination',
+            'vaccine', 'nursing', 'doctor', 'first aid', 'first', 'aid',
+        ],
+        'Community Development' => [
+            'community', 'development', 'livelihood', 'leadership', 'civic',
+            'neighborhood', 'barangay',
+        ],
+        'Disaster Relief' => [
+            'disaster', 'relief', 'emergency', 'calamity', 'evacuation',
+            'typhoon', 'flood', 'crisis',
+        ],
+        'Community Gardening' => [
+            'gardening', 'garden', 'urban gardening', 'composting', 'seed',
+            'seeds', 'vegetable', 'vegetables',
+        ],
+    ];
+
+    /**
+     * Ordered legacy-mapping rules (most specific first) so coastal/beach maps
+     * before generic cleanup, and specific community-* activities map before
+     * bare "community".
+     *
+     * @var array<int, array{activity: string, terms: array<int, string>}>
+     */
+    private const LEGACY_MATCH_RULES = [
+        [
+            'activity' => 'Coastal Clean-Up',
+            'terms'    => ['coastal', 'coast', 'beach', 'shoreline', 'shore', 'ocean', 'sea', 'marine', 'river'],
+        ],
+        [
+            'activity' => 'Community Gardening',
+            'terms'    => ['urban gardening', 'community gardening', 'gardening', 'garden', 'composting', 'vegetable', 'vegetables'],
+        ],
+        [
+            'activity' => 'Tree Planting',
+            'terms'    => ['tree planting', 'reforestation', 'seedling', 'seedlings', 'tree', 'trees', 'planting', 'plant'],
+        ],
+        [
+            'activity' => 'Community Clean-Up',
+            'terms'    => ['community clean-up', 'community cleanup', 'clean up', 'clean-up', 'cleanup', 'cleaning', 'clean', 'litter', 'sanitation'],
+        ],
+        [
+            'activity' => 'Animal Welfare',
+            'terms'    => ['animal', 'animals', 'pet', 'pets', 'stray', 'rescue', 'shelter', 'wildlife'],
+        ],
+        [
+            'activity' => 'Education & Tutoring',
+            'terms'    => ['education', 'educational', 'teaching', 'teach', 'teacher', 'tutoring', 'tutor', 'tutorial', 'literacy', 'mentoring', 'school', 'student', 'students', 'learning'],
+        ],
+        [
+            'activity' => 'Food Distribution',
+            'terms'    => ['food', 'feeding', 'feed', 'meal', 'meals', 'nutrition', 'hunger', 'distribute', 'distribution', 'grocery', 'groceries'],
+        ],
+        [
+            'activity' => 'Environmental Conservation',
+            'terms'    => ['environment', 'environmental', 'conservation', 'recycling', 'recycle', 'climate', 'sustainability', 'nature', 'ecology', 'waste'],
+        ],
+        [
+            'activity' => 'Charity & Donation Drives',
+            'terms'    => ['charity', 'donation', 'donations', 'donate', 'fundraising', 'drive', 'drives'],
+        ],
+        [
+            'activity' => 'Health Outreach',
+            'terms'    => ['first aid', 'health', 'medical', 'medicine', 'clinic', 'wellness', 'vaccination', 'vaccine', 'nursing', 'doctor'],
+        ],
+        [
+            'activity' => 'Disaster Relief',
+            'terms'    => ['disaster', 'relief', 'emergency', 'calamity', 'evacuation', 'typhoon', 'flood', 'crisis'],
+        ],
+        [
+            'activity' => 'Community Development',
+            'terms'    => ['community', 'development', 'livelihood', 'leadership', 'civic', 'neighborhood', 'barangay'],
+        ],
+    ];
+
+    /**
      * Stop words and generic event/platform filler words removed when shortening
      * preference keywords extracted from event title and description.
      *
@@ -194,5 +326,182 @@ class PreferenceService
     {
         Cache::forget('popular_preference_tags');
         Cache::forget('event_categories');
+    }
+
+    /**
+     * Return the fixed activity list for UI rendering.
+     *
+     * @return array<int, array{label: string, emoji: string}>
+     */
+    public function fixedActivities(): array
+    {
+        $list = [];
+        foreach (self::FIXED_ACTIVITIES as $label => $emoji) {
+            $list[] = [
+                'label' => $label,
+                'emoji' => $emoji,
+            ];
+        }
+
+        return $list;
+    }
+
+    /**
+     * Parse raw saved/old preferences lazily for the picker UI.
+     * Canonical labels and legacy keywords map to selected fixed chips;
+     * unrecognized entries remain in custom text.
+     *
+     * @return array{selected: array<int, string>, custom: array<int, string>}
+     */
+    public function parsePreferencesForPicker(?string $raw): array
+    {
+        if ($raw === null || trim($raw) === '') {
+            return ['selected' => [], 'custom' => []];
+        }
+
+        $selectedMap = [];
+        $customMap = [];
+
+        foreach (explode(',', $raw) as $part) {
+            $cleaned = $this->stripEmojis($part);
+            if ($cleaned === '') {
+                continue;
+            }
+
+            $canonical = $this->matchCanonicalActivity($cleaned) ?? $this->mapLegacyActivity($cleaned);
+            if ($canonical !== null) {
+                $selectedMap[$canonical] = $canonical;
+                continue;
+            }
+
+            $lower = strtolower($cleaned);
+            if (! isset($customMap[$lower])) {
+                $customMap[$lower] = $cleaned;
+            }
+        }
+
+        return [
+            'selected' => $this->sortCanonicalActivities(array_values($selectedMap)),
+            'custom'   => array_values($customMap),
+        ];
+    }
+
+    /**
+     * Normalize a submitted preferences string for storage:
+     * strips emojis, maps canonical fixed labels (including emoji variants)
+     * to plain names in canonical order, keeps custom entries after,
+     * dedupes case-insensitively, and joins with ", ".
+     */
+    public function normalizePreferencesString(?string $raw): ?string
+    {
+        if ($raw === null || trim($raw) === '') {
+            return null;
+        }
+
+        $fixedMap = [];
+        $customMap = [];
+
+        foreach (explode(',', $raw) as $part) {
+            $cleaned = $this->stripEmojis($part);
+            if ($cleaned === '') {
+                continue;
+            }
+
+            $canonical = $this->matchCanonicalActivity($cleaned);
+            if ($canonical !== null) {
+                $fixedMap[$canonical] = $canonical;
+                continue;
+            }
+
+            $lower = strtolower($cleaned);
+            if (! isset($customMap[$lower])) {
+                $customMap[$lower] = $cleaned;
+            }
+        }
+
+        $ordered = array_merge(
+            $this->sortCanonicalActivities(array_values($fixedMap)),
+            array_values($customMap)
+        );
+
+        return empty($ordered) ? null : implode(', ', $ordered);
+    }
+
+    /**
+     * Expand canonical activities present in a user's saved preferences string
+     * into their matching synonym keywords for recommendation scoring.
+     */
+    public function expandCanonicalKeywords(?string $raw): string
+    {
+        if ($raw === null || trim($raw) === '') {
+            return '';
+        }
+
+        $keywords = [];
+
+        foreach (explode(',', $raw) as $part) {
+            $cleaned = $this->stripEmojis($part);
+            if ($cleaned === '') {
+                continue;
+            }
+
+            $canonical = $this->matchCanonicalActivity($cleaned);
+            if ($canonical !== null && isset(self::ACTIVITY_KEYWORDS[$canonical])) {
+                foreach (self::ACTIVITY_KEYWORDS[$canonical] as $kw) {
+                    $keywords[$kw] = $kw;
+                }
+            }
+        }
+
+        return implode(' ', array_values($keywords));
+    }
+
+    private function stripEmojis(string $value): string
+    {
+        $stripped = preg_replace('/[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}\x{FE00}-\x{FE0F}\x{200D}]+/u', '', $value) ?? $value;
+
+        return preg_replace('/\s+/', ' ', trim($stripped)) ?? trim($stripped);
+    }
+
+    private function matchCanonicalActivity(string $cleaned): ?string
+    {
+        $lower = strtolower($cleaned);
+
+        foreach (array_keys(self::FIXED_ACTIVITIES) as $canonical) {
+            if (strtolower($canonical) === $lower) {
+                return $canonical;
+            }
+        }
+
+        return null;
+    }
+
+    private function mapLegacyActivity(string $cleaned): ?string
+    {
+        $lower = strtolower($cleaned);
+
+        foreach (self::LEGACY_MATCH_RULES as $rule) {
+            foreach ($rule['terms'] as $term) {
+                $pattern = '/\b' . preg_quote($term, '/') . '\b/i';
+                if (preg_match($pattern, $lower) === 1) {
+                    return $rule['activity'];
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param array<int, string> $activities
+     * @return array<int, string>
+     */
+    private function sortCanonicalActivities(array $activities): array
+    {
+        $order = array_keys(self::FIXED_ACTIVITIES);
+
+        usort($activities, fn (string $a, string $b) => array_search($a, $order, true) <=> array_search($b, $order, true));
+
+        return $activities;
     }
 }

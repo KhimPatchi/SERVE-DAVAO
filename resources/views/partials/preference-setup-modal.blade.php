@@ -1,6 +1,5 @@
 @php
     $user = auth()->user();
-    $popularTags = app(\App\Services\PreferenceService::class)->getPopularTags(30);
     $radiusValue = (int) round((float) old('preferred_radius', $user->preferred_radius ?? 15));
     $initLat = old('latitude', $user->latitude);
     $initLng = old('longitude', $user->longitude);
@@ -69,29 +68,14 @@
 
                 <!-- 1. Preferred Activities -->
                 <div>
-                    <label for="pref-activities-input" class="block text-sm font-bold text-gray-900 mb-1">
+                    <span class="block text-sm font-bold text-gray-900 mb-1">
                         Preferred Activities <span class="text-red-500">*</span>
-                    </label>
-                    <p class="text-xs text-gray-500 mb-2">Type comma-separated activities or click tags below.</p>
-                    <input type="text"
-                           name="preferences"
-                           id="pref-activities-input"
-                           required
-                           value="{{ old('preferences', $user->preferences) }}"
-                           placeholder="e.g. Teaching, Feeding, Cleaning..."
-                           class="w-full h-11 px-4 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-200 focus:border-emerald-500">
-
-                    @if($popularTags->isNotEmpty())
-                        <div id="pref-tag-cloud" class="flex flex-wrap gap-2 mt-3">
-                            @foreach($popularTags as $tag)
-                                <button type="button"
-                                        data-tag="{{ $tag['name'] }}"
-                                        class="pref-tag-chip px-3 py-1.5 rounded-full border border-gray-200 bg-white hover:border-emerald-500 hover:bg-emerald-50 text-xs font-medium text-gray-700 transition-all">
-                                    {{ $tag['name'] }}
-                                </button>
-                            @endforeach
-                        </div>
-                    @endif
+                    </span>
+                    <p class="text-xs text-gray-500 mb-3">Select one or more activities below, or add your own.</p>
+                    @include('partials.preferred-activities-picker', [
+                        'pickerId'   => 'modal-activities-picker',
+                        'pickerUser' => $user,
+                    ])
                 </div>
 
                 <!-- 2. Base Location -->
@@ -230,48 +214,6 @@
         radiusInput.addEventListener('input', () => {
             radiusLabel.textContent = radiusInput.value + ' km';
         });
-    }
-
-    // Tag chips <-> activities text input
-    const activitiesInput = modal.querySelector('#pref-activities-input');
-    const tagChips = modal.querySelectorAll('.pref-tag-chip');
-
-    const parseTags = (val) => val
-        .split(',')
-        .map(t => t.trim())
-        .filter(Boolean);
-
-    const syncChipHighlights = () => {
-        if (!activitiesInput) return;
-        const active = new Set(parseTags(activitiesInput.value).map(t => t.toLowerCase()));
-        tagChips.forEach(chip => {
-            const isSelected = active.has(chip.dataset.tag.toLowerCase());
-            chip.classList.toggle('border-emerald-500', isSelected);
-            chip.classList.toggle('bg-emerald-100', isSelected);
-            chip.classList.toggle('text-emerald-700', isSelected);
-            chip.classList.toggle('border-gray-200', !isSelected);
-            chip.classList.toggle('bg-white', !isSelected);
-            chip.classList.toggle('text-gray-700', !isSelected);
-        });
-    };
-
-    if (activitiesInput) {
-        activitiesInput.addEventListener('input', syncChipHighlights);
-        tagChips.forEach(chip => {
-            chip.addEventListener('click', () => {
-                const tag = chip.dataset.tag;
-                const current = parseTags(activitiesInput.value);
-                const idx = current.findIndex(t => t.toLowerCase() === tag.toLowerCase());
-                if (idx >= 0) {
-                    current.splice(idx, 1);
-                } else {
-                    current.push(tag);
-                }
-                activitiesInput.value = current.join(', ');
-                syncChipHighlights();
-            });
-        });
-        syncChipHighlights();
     }
 
     // Mapbox pin + geocoder

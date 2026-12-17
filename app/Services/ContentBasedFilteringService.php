@@ -362,6 +362,10 @@ class ContentBasedFilteringService
         // Volunteer preferences (comma-separated tags selected from the preference page)
         if (!empty($user->preferences)) {
             $features[] = $user->preferences;
+            $expanded = app(PreferenceService::class)->expandCanonicalKeywords($user->preferences);
+            if ($expanded !== '') {
+                $features[] = $expanded;
+            }
         }
         
         // Free-text interests field
