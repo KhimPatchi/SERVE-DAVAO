@@ -1244,7 +1244,11 @@
           },
 
           compose() {
-              const dayStr  = this.selectedDays.join(', ');
+              const dayFull = {
+                  Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday',
+                  Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday'
+              };
+              const dayStr  = this.selectedDays.map(d => dayFull[d] || d).join(', ');
               const fromLbl = this.formatTimeLabel(this.fromTime);
               const toLbl   = this.formatTimeLabel(this.toTime);
 

@@ -37,24 +37,6 @@
         </div>
     </header>
 
-    {{-- Preferences Reminder (volunteers with no preferences/interests yet) --}}
-    @if(!auth()->user()->isVerifiedOrganizer() && !auth()->user()->hasPreferenceSignal())
-        <div id="preferences-prompt-banner"
-             class="flex items-start gap-4 bg-purple-50 border border-purple-200 rounded-2xl px-6 py-5 shadow-sm relative animate-fade-in">
-            <div class="p-3 bg-purple-100 rounded-xl text-purple-600 flex-shrink-0">
-                <i class="bi bi-stars text-xl"></i>
-            </div>
-            <div class="flex-1 min-w-0">
-                <p class="font-bold text-purple-900 text-sm">Get personalized event recommendations</p>
-                <p class="text-purple-700 text-sm mt-0.5">Tell us your preferred activities and interests so we can match you with events you'll love.</p>
-                <a href="{{ route('profile.preferences') }}"
-                   class="inline-flex items-center gap-2 mt-3 bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold px-5 py-2 rounded-xl transition-all shadow hover:-translate-y-0.5 hover:shadow-purple-200">
-                    <i class="bi bi-sliders"></i> Set My Preferences
-                </a>
-            </div>
-        </div>
-    @endif
-
     {{-- Post-Event Suggestion Prompt --}}
     @if(isset($pendingSuggestionEvents) && $pendingSuggestionEvents->isNotEmpty())
         @php $promptEvent = $pendingSuggestionEvents->first(); @endphp

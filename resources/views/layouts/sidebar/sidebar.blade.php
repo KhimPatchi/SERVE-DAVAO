@@ -556,8 +556,11 @@
   </div>
 
   @auth
-    @if(!auth()->user()->isVerifiedOrganizer() && !auth()->user()->hasCompletedRecommendationProfile() && !request()->routeIs('profile.*', 'onboarding.*'))
-      @include('partials.cold-start-modal')
+    @if(!auth()->user()->isVerifiedOrganizer()
+        && !auth()->user()->hasCompletedRecommendationProfile()
+        && !request()->routeIs('profile.*')
+        && (!session('preferences_modal_dismissed') || session('open_preferences_modal')))
+      @include('partials.preference-setup-modal')
     @endif
   @endauth
 

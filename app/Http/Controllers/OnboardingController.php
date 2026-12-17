@@ -2,12 +2,13 @@
 
 namespace App\Http\Controllers;
 
-use App\Rules\ValidAvailabilityWindow;
 use App\Services\ContentBasedFilteringService;
 use App\Services\PreferenceService;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\View\View;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 class OnboardingController extends Controller
 {
@@ -16,71 +17,71 @@ class OnboardingController extends Controller
         protected ContentBasedFilteringService $cbfService
     ) {}
 
-    /**
-     * Display the first-login preference onboarding form.
-     */
-    public function show(Request $request): View|RedirectResponse
-    {
-        $user = $request->user();
-
-        if (! $user->needsOnboarding()) {
-            return redirect()->route('dashboard');
-        }
-
-        $popularTags = $this->preferenceService->getPopularTags(30);
-        $suggestedPreferences = $this->preferenceService->getSuggestedPreferences($user->id);
-
-        return view('profile.preferences', [
-            'user' => $user,
-            'popularTags' => $popularTags,
-            'suggestedPreferences' => $suggestedPreferences,
-            'onboarding' => true,
-        ]);
-    }
-
-    /**
-     * Save initial volunteer preferences and mark onboarding complete.
-     */
     public function store(Request $request): RedirectResponse
     {
-        $user = $request->user();
-
-        $validated = $request->validate([
-            'preferences'      => 'nullable|string|max:500|required_without:interests',
-            'interests'        => 'nullable|string|max:500',
-            'experience_level' => 'nullable|in:beginner,intermediate,advanced',
-            'availability'     => ['nullable', 'string', 'max:255', new ValidAvailabilityWindow],
-            'latitude'         => 'nullable|numeric|between:-90,90',
-            'longitude'        => 'nullable|numeric|between:-180,180',
-            'preferred_radius' => 'nullable|numeric|min:1|max:100',
-            'primary_priority' => 'nullable|in:availability,interests,location',
+        $validator = Validator::make($request->all(), [
+            'preferences'      => ['required', 'string', 'max:500'],
+            'latitude'         => ['required', 'numeric', 'between:-90,90'],
+            'longitude'        => ['required', 'numeric', 'between:-180,180'],
+            'preferred_radius' => ['required', 'numeric', 'min:1', 'max:100'],
+            'available_days'   => ['required', 'array', 'min:1'],
+            'available_days.*' => ['required', 'string', Rule::in([
+                'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday',
+            ])],
+            'available_from'   => ['required', 'date_format:H:i'],
+            'available_to'     => ['required', 'date_format:H:i', 'after:available_from'],
         ], [
-            'preferences.required_without' => 'Please select at least one preferred activity or share your interests.',
+            'preferences.required'      => 'Select or type at least one preferred activity.',
+            'latitude.required'         => 'Please pin your base location on the map.',
+            'longitude.required'        => 'Please pin your base location on the map.',
+            'preferred_radius.required' => 'Set how far you are willing to travel.',
+            'available_days.required'   => 'Select at least one available day.',
+            'available_from.required'   => 'Select a start time.',
+            'available_to.required'     => 'Select an end time.',
+            'available_to.after'        => 'The end time must be later than the start time.',
         ]);
 
-        $user->fill($validated);
+        if ($validator->fails()) {
+            return back()
+                ->withErrors($validator)
+                ->withInput()
+                ->with('open_preferences_modal', true);
+        }
+
+        $data = $validator->validated();
+        $order = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+        $days = collect($data['available_days'])
+            ->unique()
+            ->sortBy(fn ($d) => array_search($d, $order, true))
+            ->implode(', ');
+
+        $from = Carbon::createFromFormat('H:i', $data['available_from'])->format('g:i A');
+        $to   = Carbon::createFromFormat('H:i', $data['available_to'])->format('g:i A');
+
+        $user = $request->user();
+        $user->fill([
+            'preferences'      => $data['preferences'],
+            'latitude'         => $data['latitude'],
+            'longitude'        => $data['longitude'],
+            'preferred_radius' => $data['preferred_radius'],
+            'availability'     => "{$days} | {$from} - {$to}",
+        ]);
         if ($user->needsOnboarding()) {
             $user->onboarding_completed_at = now();
         }
         $user->save();
 
+        session()->forget('preferences_modal_dismissed');
+        session()->forget('open_preferences_modal');
         $this->cbfService->clearIdfCache();
 
-        return redirect()->route('dashboard')->with('success', 'Your preferences have been saved! Welcome to ServeDavao.');
+        return redirect()->route('dashboard')->with('success', 'Your preferences have been saved!');
     }
 
-    /**
-     * Skip onboarding for now without requiring preferences.
-     */
-    public function skip(Request $request): RedirectResponse
+    public function dismiss(Request $request): RedirectResponse
     {
-        $user = $request->user();
+        session(['preferences_modal_dismissed' => true]);
 
-        if ($user->needsOnboarding()) {
-            $user->onboarding_completed_at = now();
-            $user->save();
-        }
-
-        return redirect()->route('dashboard');
+        return back();
     }
 }

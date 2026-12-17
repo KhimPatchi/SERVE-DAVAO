@@ -78,8 +78,7 @@ class ProfileController extends Controller
         return view('profile.preferences', [
             'user' => auth()->user(),
             'popularTags' => $popularTags,
-            'suggestedPreferences' => $suggestedPreferences,
-            'onboarding' => false,
+            'suggestedPreferences' => $suggestedPreferences
         ]);
     }
 

@@ -1,9 +1,12 @@
 <?php
 
+use App\Models\Event;
 use App\Models\OrganizerVerification;
 use App\Models\User;
+use App\Services\ContentBasedFilteringService;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\User as SocialiteUser;
 
@@ -22,216 +25,101 @@ function makeSocialiteUser(string $id, string $email, string $name): SocialiteUs
     return $socialiteUser;
 }
 
-it('redirects un-onboarded users from protected routes to onboarding without a redirect loop', function () {
-    $user = User::factory()->unonboarded()->create();
+function validModalPayload(array $overrides = []): array
+{
+    return array_merge([
+        'preferences'      => 'Teaching, Feeding',
+        'latitude'         => 7.0707,
+        'longitude'        => 125.6131,
+        'preferred_radius' => 10,
+        'available_days'   => ['Wednesday', 'Monday'],
+        'available_from'   => '08:00',
+        'available_to'     => '17:00',
+    ], $overrides);
+}
+
+it('redirects new Google callback to dashboard with onboarding_completed_at null and modal rendered', function () {
+    $newGoogleUser = makeSocialiteUser('google-new-123', 'new.google@example.com', 'New Google User');
+
+    Socialite::shouldReceive('driver')->with('google')->once()->andReturnSelf();
+    Socialite::shouldReceive('stateless')->once()->andReturnSelf();
+    Socialite::shouldReceive('user')->once()->andReturn($newGoogleUser);
+
+    $this->get(route('google.callback'))
+        ->assertRedirect('/dashboard');
+
+    $createdUser = User::where('email', 'new.google@example.com')->first();
+    expect($createdUser)->not->toBeNull();
+    expect($createdUser->onboarding_completed_at)->toBeNull();
+    $this->assertAuthenticatedAs($createdUser);
+
+    $this->actingAs($createdUser)
+        ->get(route('dashboard'))
+        ->assertOk()
+        ->assertSee('id="preference-setup-modal"', false)
+        ->assertSee('Complete Your Volunteer Profile')
+        ->assertSee('id="pref-activities-input"', false)
+        ->assertSee('id="pref-map"', false)
+        ->assertSee('id="pref-geocoder"', false)
+        ->assertSee('name="preferred_radius"', false)
+        ->assertSee('name="available_days[]"', false)
+        ->assertSee('name="available_from"', false)
+        ->assertSee('name="available_to"', false)
+        ->assertSee('id="preference-dismiss-form"', false);
+});
+
+it('lets an incomplete volunteer access dashboard and other protected pages without redirect while showing modal', function () {
+    $user = User::factory()->unonboarded()->create([
+        'preferences'  => null,
+        'latitude'     => null,
+        'longitude'    => null,
+        'availability' => null,
+    ]);
 
     $this->actingAs($user)
         ->get(route('dashboard'))
-        ->assertRedirect(route('onboarding.preferences'));
-
-    $this->actingAs($user)
-        ->get(route('profile.preferences'))
-        ->assertRedirect(route('onboarding.preferences'));
+        ->assertOk()
+        ->assertSee('id="preference-setup-modal"', false)
+        ->assertDontSee('id="preferences-prompt-banner"', false);
 
     $this->actingAs($user)
         ->get(route('events.index'))
-        ->assertRedirect(route('onboarding.preferences'));
+        ->assertOk()
+        ->assertSee('id="preference-setup-modal"', false);
 
     $this->actingAs($user)
-        ->get(route('onboarding.preferences'))
-        ->assertOk();
+        ->get(route('volunteers'))
+        ->assertOk()
+        ->assertSee('id="preference-setup-modal"', false);
 });
 
-it('allows un-onboarded users to sign out from the onboarding layout', function () {
-    $user = User::factory()->unonboarded()->create();
+it('hides the preference modal on profile pages, for verified organizers, and for completed profiles', function () {
+    $incomplete = User::factory()->unonboarded()->create([
+        'google_id'    => 'google-incomplete-1',
+        'preferences'  => null,
+        'latitude'     => null,
+        'longitude'    => null,
+        'availability' => null,
+    ]);
 
-    $this->actingAs($user)
-        ->post(route('logout'))
-        ->assertRedirect('/');
+    $this->actingAs($incomplete)
+        ->get(route('profile.edit'))
+        ->assertOk()
+        ->assertDontSee('id="preference-setup-modal"', false);
 
-    $this->assertGuest();
-});
-
-it('displays the onboarding form for un-onboarded users and redirects already-onboarded users', function () {
-    $unonboarded = User::factory()->unonboarded()->create();
-
-    $response = $this->actingAs($unonboarded)->get(route('onboarding.preferences'));
-
-    $response->assertOk()
-        ->assertSee('Save & Continue')
-        ->assertSee('Skip for now')
-        ->assertSee('Sign out')
-        ->assertSee('id="onboarding-skip-form"', false)
-        ->assertSee(route('onboarding.preferences.store'), false)
-        ->assertSee(route('onboarding.skip'), false)
-        ->assertDontSee('Save Preferences');
-
-    $onboarded = User::factory()->create();
-
-    $this->actingAs($onboarded)
-        ->get(route('onboarding.preferences'))
-        ->assertRedirect(route('dashboard'));
-
-    $this->actingAs($onboarded)
+    $this->actingAs($incomplete)
         ->get(route('profile.preferences'))
         ->assertOk()
+        ->assertDontSee('id="preference-setup-modal"', false)
         ->assertSee('Save Preferences')
         ->assertSee('Cancel')
         ->assertDontSee('Skip for now');
-});
 
-it('saves valid onboarding preferences, stamps onboarding_completed_at, and allows dashboard access', function () {
-    $user = User::factory()->unonboarded()->create();
-
-    $response = $this->actingAs($user)
-        ->post(route('onboarding.preferences.store'), [
-            'preferences'      => 'teaching, tree planting',
-            'interests'        => 'education',
-            'experience_level' => 'beginner',
-            'availability'     => 'Sat, Sun | 8:00 AM - 12:00 PM',
-            'primary_priority' => 'interests',
-        ]);
-
-    $response->assertRedirect(route('dashboard'))
-        ->assertSessionHasNoErrors();
-
-    $fresh = $user->fresh();
-    expect($fresh->onboarding_completed_at)->not->toBeNull();
-    expect($fresh->preferences)->toBe('teaching, tree planting');
-    expect($fresh->interests)->toBe('education');
-    expect($fresh->availability)->toBe('Sat, Sun | 8:00 AM - 12:00 PM');
-    expect($fresh->needsOnboarding())->toBeFalse();
-    expect($fresh->hasPreferenceSignal())->toBeTrue();
-
-    $this->actingAs($fresh)
-        ->get(route('dashboard'))
-        ->assertOk()
-        ->assertDontSee('Get personalized event recommendations');
-});
-
-it('accepts onboarding when only interests are provided', function () {
-    $user = User::factory()->unonboarded()->create();
-
-    $this->actingAs($user)
-        ->post(route('onboarding.preferences.store'), [
-            'preferences' => '',
-            'interests'   => 'community health',
-        ])
-        ->assertRedirect(route('dashboard'))
-        ->assertSessionHasNoErrors();
-
-    $fresh = $user->fresh();
-    expect($fresh->onboarding_completed_at)->not->toBeNull();
-    expect($fresh->interests)->toBe('community health');
-    expect($fresh->hasPreferenceSignal())->toBeTrue();
-});
-
-it('requires at least one preferred activity or interest during onboarding', function () {
-    $user = User::factory()->unonboarded()->create();
-
-    $response = $this->actingAs($user)
-        ->from(route('onboarding.preferences'))
-        ->post(route('onboarding.preferences.store'), [
-            'preferences'      => '',
-            'interests'        => '',
-            'experience_level' => 'beginner',
-        ]);
-
-    $response->assertRedirect(route('onboarding.preferences'))
-        ->assertSessionHasErrors('preferences');
-
-    expect($user->fresh()->onboarding_completed_at)->toBeNull();
-});
-
-it('rejects an invalid availability window during onboarding and keeps onboarding incomplete', function () {
-    $user = User::factory()->unonboarded()->create();
-
-    $response = $this->actingAs($user)
-        ->from(route('onboarding.preferences'))
-        ->post(route('onboarding.preferences.store'), [
-            'preferences'  => 'teaching',
-            'availability' => 'Fri, Sat | 5:00 PM - 8:00 AM',
-        ]);
-
-    $response->assertRedirect(route('onboarding.preferences'))
-        ->assertSessionHasErrors('availability');
-
-    expect($user->fresh()->onboarding_completed_at)->toBeNull();
-});
-
-it('allows skipping onboarding and does not loop back', function () {
-    $user = User::factory()->unonboarded()->create([
-        'preferences' => null,
-        'interests'   => null,
-    ]);
-
-    $this->actingAs($user)
-        ->post(route('onboarding.skip'))
-        ->assertRedirect(route('dashboard'));
-
-    $fresh = $user->fresh();
-    expect($fresh->onboarding_completed_at)->not->toBeNull();
-    expect($fresh->preferences)->toBeNull();
-    expect($fresh->interests)->toBeNull();
-
-    $this->actingAs($fresh)
-        ->get(route('profile.preferences'))
-        ->assertOk();
-});
-
-it('ignores skip requests from already-onboarded users without changing their timestamp', function () {
-    $originalTimestamp = Carbon::parse('2026-01-15 10:00:00');
-    $user = User::factory()->create([
-        'onboarding_completed_at' => $originalTimestamp,
-    ]);
-
-    $this->actingAs($user)
-        ->post(route('onboarding.skip'))
-        ->assertRedirect(route('dashboard'));
-
-    expect($user->fresh()->onboarding_completed_at->toDateTimeString())
-        ->toBe($originalTimestamp->toDateTimeString());
-});
-
-it('shows the preferences reminder banner on the dashboard when a volunteer has no preference signal', function () {
-    $user = User::factory()->create([
-        'preferences' => null,
-        'interests'   => null,
-    ]);
-
-    $this->actingAs($user)
-        ->get(route('dashboard'))
-        ->assertOk()
-        ->assertSee('Get personalized event recommendations')
-        ->assertSee(route('profile.preferences'), false);
-});
-
-it('hides the preferences reminder banner once a preference signal exists', function () {
-    $userWithPrefs = User::factory()->create([
-        'preferences' => 'teaching',
-        'interests'   => null,
-    ]);
-
-    $this->actingAs($userWithPrefs)
-        ->get(route('dashboard'))
-        ->assertOk()
-        ->assertDontSee('Get personalized event recommendations');
-
-    $userWithInterests = User::factory()->create([
-        'preferences' => null,
-        'interests'   => 'disaster relief',
-    ]);
-
-    $this->actingAs($userWithInterests)
-        ->get(route('dashboard'))
-        ->assertOk()
-        ->assertDontSee('Get personalized event recommendations');
-});
-
-it('hides the preferences reminder banner for verified organizers even with no preferences', function () {
-    $organizer = User::factory()->create([
-        'preferences' => null,
-        'interests'   => null,
+    $organizer = User::factory()->unonboarded()->create([
+        'preferences'  => null,
+        'latitude'     => null,
+        'longitude'    => null,
+        'availability' => null,
     ]);
 
     OrganizerVerification::create([
@@ -250,56 +138,242 @@ it('hides the preferences reminder banner for verified organizers even with no p
     $this->actingAs($organizer)
         ->get(route('dashboard'))
         ->assertOk()
-        ->assertDontSee('Get personalized event recommendations');
+        ->assertDontSee('id="preference-setup-modal"', false);
+
+    $complete = User::factory()->create([
+        'preferences'      => 'Teaching',
+        'latitude'         => 7.0707,
+        'longitude'        => 125.6131,
+        'preferred_radius' => 15,
+        'availability'     => 'Monday, Wednesday | 8:00 AM - 5:00 PM',
+    ]);
+
+    $this->actingAs($complete)
+        ->get(route('dashboard'))
+        ->assertOk()
+        ->assertDontSee('id="preference-setup-modal"', false);
 });
 
-it('redirects new Google users to onboarding.preferences', function () {
-    $newGoogleUser = makeSocialiteUser('google-new-123', 'new.google@example.com', 'New Google User');
+it('validates each required modal field, does not save on failure, and reopens modal on redirect', function (string $field, array $overrides) {
+    $user = User::factory()->unonboarded()->create([
+        'preferences'  => null,
+        'latitude'     => null,
+        'longitude'    => null,
+        'availability' => null,
+    ]);
 
+    $response = $this->actingAs($user)
+        ->from(route('dashboard'))
+        ->post(route('onboarding.preferences.store'), validModalPayload($overrides));
+
+    $response->assertRedirect(route('dashboard'))
+        ->assertSessionHasErrors($field)
+        ->assertSessionHas('open_preferences_modal', true);
+
+    $fresh = $user->fresh();
+    expect($fresh->onboarding_completed_at)->toBeNull();
+    expect($fresh->preferences)->toBeNull();
+    expect($fresh->availability)->toBeNull();
+})->with([
+    'missing preferences'      => ['preferences', ['preferences' => '']],
+    'missing latitude'         => ['latitude', ['latitude' => null]],
+    'missing longitude'        => ['longitude', ['longitude' => null]],
+    'missing preferred_radius' => ['preferred_radius', ['preferred_radius' => null]],
+    'missing available_days'   => ['available_days', ['available_days' => []]],
+    'missing available_from'   => ['available_from', ['available_from' => '']],
+    'missing available_to'     => ['available_to', ['available_to' => '']],
+]);
+
+it('rejects available_to earlier than or equal to available_from', function () {
+    $user = User::factory()->unonboarded()->create([
+        'preferences'  => null,
+        'latitude'     => null,
+        'longitude'    => null,
+        'availability' => null,
+    ]);
+
+    $this->actingAs($user)
+        ->from(route('dashboard'))
+        ->post(route('onboarding.preferences.store'), validModalPayload([
+            'available_from' => '17:00',
+            'available_to'   => '08:00',
+        ]))
+        ->assertRedirect(route('dashboard'))
+        ->assertSessionHasErrors('available_to')
+        ->assertSessionHas('open_preferences_modal', true);
+
+    $this->actingAs($user)
+        ->from(route('dashboard'))
+        ->post(route('onboarding.preferences.store'), validModalPayload([
+            'available_from' => '09:00',
+            'available_to'   => '09:00',
+        ]))
+        ->assertRedirect(route('dashboard'))
+        ->assertSessionHasErrors('available_to');
+
+    expect($user->fresh()->onboarding_completed_at)->toBeNull();
+});
+
+it('saves valid modal preferences with full day names, clears IDF cache, marks complete, and works with CBF', function () {
+    config(['match.threshold' => 0.60]);
+    Cache::put('tfidf_idf_dictionary', ['idf' => ['stale' => 1.0], 'total_docs' => 1], 3600);
+
+    $organizer = User::factory()->create();
+    $nextMonday = Carbon::now(config('app.timezone'))->next(Carbon::MONDAY)->setTime(9, 0);
+    $event = Event::create([
+        'title'               => 'Monday Teaching Outreach',
+        'description'         => 'Teaching basic literacy.',
+        'date'                => $nextMonday,
+        'end_time'            => $nextMonday->copy()->setTime(11, 0),
+        'location'            => 'Davao City Center',
+        'latitude'            => 7.0710,
+        'longitude'           => 125.6135,
+        'target_radius'       => 10.0,
+        'required_volunteers' => 15,
+        'organizer_id'        => $organizer->id,
+        'organizer_name'      => $organizer->name,
+        'status'              => 'active',
+        'skills_preferred'    => 'Teaching',
+    ]);
+
+    $user = User::factory()->unonboarded()->create([
+        'preferences' => null,
+        'interests'   => 'education',
+        'latitude'    => null,
+        'longitude'   => null,
+        'availability'=> null,
+    ]);
+
+    $this->actingAs($user)
+        ->post(route('onboarding.preferences.store'), validModalPayload([
+            'preferences'      => 'Teaching',
+            'latitude'         => 7.0707,
+            'longitude'        => 125.6131,
+            'preferred_radius' => 10,
+            'available_days'   => ['Wednesday', 'Monday'],
+            'available_from'   => '08:00',
+            'available_to'     => '17:00',
+        ]))
+        ->assertRedirect(route('dashboard'))
+        ->assertSessionHasNoErrors();
+
+    expect(Cache::has('tfidf_idf_dictionary'))->toBeFalse();
+
+    $fresh = $user->fresh();
+    expect($fresh->onboarding_completed_at)->not->toBeNull();
+    expect($fresh->preferences)->toBe('Teaching');
+    expect($fresh->interests)->toBe('education');
+    expect($fresh->latitude)->toBe(7.0707);
+    expect($fresh->longitude)->toBe(125.6131);
+    expect($fresh->preferred_radius)->toBe(10.0);
+    expect($fresh->availability)->toBe('Monday, Wednesday | 8:00 AM - 5:00 PM');
+    expect($fresh->hasCompletedRecommendationProfile())->toBeTrue();
+
+    $this->actingAs($fresh)
+        ->get(route('dashboard'))
+        ->assertOk()
+        ->assertDontSee('id="preference-setup-modal"', false);
+
+    $recommendations = app(ContentBasedFilteringService::class)->recommendEventsForVolunteer($fresh->id, 5);
+    expect($recommendations)->toHaveCount(1);
+    expect($recommendations->first()['event']->id)->toBe($event->id);
+    expect($recommendations->first()['match_score'])->toEqualWithDelta(1.0, 0.0001);
+});
+
+it('hides modal on dismiss for current session only, re-shows on re-login if incomplete, and hides permanently after save', function () {
+    $user = User::factory()->unonboarded()->create([
+        'email'        => 'dismiss.user@example.com',
+        'google_id'    => 'google-dismiss-1',
+        'preferences'  => null,
+        'latitude'     => null,
+        'longitude'    => null,
+        'availability' => null,
+    ]);
+
+    // 1. Dismiss sets session flag and hides modal during current login
+    $this->actingAs($user)
+        ->from(route('dashboard'))
+        ->post(route('onboarding.dismiss'))
+        ->assertRedirect(route('dashboard'))
+        ->assertSessionHas('preferences_modal_dismissed', true);
+
+    expect($user->fresh()->onboarding_completed_at)->toBeNull();
+
+    $this->actingAs($user)
+        ->get(route('dashboard'))
+        ->assertOk()
+        ->assertDontSee('id="preference-setup-modal"', false);
+
+    // 2. Re-login via Google clears dismissal flag and re-shows modal
+    $googleUser = makeSocialiteUser('google-dismiss-1', 'dismiss.user@example.com', $user->name);
     Socialite::shouldReceive('driver')->with('google')->once()->andReturnSelf();
     Socialite::shouldReceive('stateless')->once()->andReturnSelf();
-    Socialite::shouldReceive('user')->once()->andReturn($newGoogleUser);
+    Socialite::shouldReceive('user')->once()->andReturn($googleUser);
 
     $this->get(route('google.callback'))
-        ->assertRedirect(route('onboarding.preferences'));
+        ->assertRedirect('/dashboard')
+        ->assertSessionMissing('preferences_modal_dismissed');
 
-    $createdUser = User::where('email', 'new.google@example.com')->first();
-    expect($createdUser)->not->toBeNull();
-    expect($createdUser->onboarding_completed_at)->toBeNull();
-    $this->assertAuthenticatedAs($createdUser);
-});
+    $this->actingAs($user->fresh())
+        ->get(route('dashboard'))
+        ->assertOk()
+        ->assertSee('id="preference-setup-modal"', false);
 
-it('redirects existing onboarded Google users to dashboard', function () {
-    $onboardedUser = User::factory()->create([
-        'email'                   => 'existing.google@example.com',
-        'google_id'               => 'google-existing-456',
-        'onboarding_completed_at' => now()->subDay(),
-    ]);
-    $existingGoogleUser = makeSocialiteUser('google-existing-456', 'existing.google@example.com', 'Existing User');
+    // 3. Valid save hides modal permanently even on future logins
+    $this->actingAs($user->fresh())
+        ->post(route('onboarding.preferences.store'), validModalPayload())
+        ->assertRedirect(route('dashboard'));
 
+    $googleUserAgain = makeSocialiteUser('google-dismiss-1', 'dismiss.user@example.com', $user->name);
     Socialite::shouldReceive('driver')->with('google')->once()->andReturnSelf();
     Socialite::shouldReceive('stateless')->once()->andReturnSelf();
-    Socialite::shouldReceive('user')->once()->andReturn($existingGoogleUser);
+    Socialite::shouldReceive('user')->once()->andReturn($googleUserAgain);
 
     $this->get(route('google.callback'))
         ->assertRedirect('/dashboard');
 
-    $this->assertAuthenticatedAs($onboardedUser);
+    $this->actingAs($user->fresh())
+        ->get(route('dashboard'))
+        ->assertOk()
+        ->assertDontSee('id="preference-setup-modal"', false);
 });
 
-it('redirects existing un-onboarded Google users to onboarding.preferences', function () {
-    $incompleteUser = User::factory()->unonboarded()->create([
-        'email'     => 'incomplete.google@example.com',
-        'google_id' => 'google-incomplete-789',
+it('shows modal for existing incomplete accounts and never shows it on completed user login', function () {
+    $existingIncomplete = User::factory()->create([
+        'onboarding_completed_at' => now()->subDays(5),
+        'preferences'             => null,
+        'interests'               => null,
+        'latitude'                => null,
+        'longitude'               => null,
+        'availability'            => null,
     ]);
-    $incompleteGoogleUser = makeSocialiteUser('google-incomplete-789', 'incomplete.google@example.com', 'Incomplete User');
 
+    $this->actingAs($existingIncomplete)
+        ->get(route('dashboard'))
+        ->assertOk()
+        ->assertSee('id="preference-setup-modal"', false);
+
+    $existingComplete = User::factory()->create([
+        'email'                   => 'complete.existing@example.com',
+        'google_id'               => 'google-complete-999',
+        'onboarding_completed_at' => now()->subDays(5),
+        'preferences'             => 'Teaching',
+        'latitude'                => 7.0707,
+        'longitude'               => 125.6131,
+        'preferred_radius'        => 15,
+        'availability'            => 'Monday | 8:00 AM - 5:00 PM',
+    ]);
+
+    $googleUser = makeSocialiteUser('google-complete-999', 'complete.existing@example.com', $existingComplete->name);
     Socialite::shouldReceive('driver')->with('google')->once()->andReturnSelf();
     Socialite::shouldReceive('stateless')->once()->andReturnSelf();
-    Socialite::shouldReceive('user')->once()->andReturn($incompleteGoogleUser);
+    Socialite::shouldReceive('user')->once()->andReturn($googleUser);
 
     $this->get(route('google.callback'))
-        ->assertRedirect(route('onboarding.preferences'));
+        ->assertRedirect('/dashboard');
 
-    $this->assertAuthenticatedAs($incompleteUser);
+    $this->actingAs($existingComplete)
+        ->get(route('dashboard'))
+        ->assertOk()
+        ->assertDontSee('id="preference-setup-modal"', false);
 });
