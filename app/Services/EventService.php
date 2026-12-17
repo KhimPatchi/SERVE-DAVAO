@@ -53,8 +53,9 @@ class EventService
         'status'              => $status,
     ]);
 
-    // Invalidate the TF-IDF corpus cache so new event keywords are indexed
+    // Invalidate the TF-IDF corpus cache and preference tag cache so new event keywords are indexed
     Cache::forget('tfidf_idf_dictionary');
+    app(PreferenceService::class)->clearCache();
 
     return $event;
 }
@@ -76,7 +77,12 @@ public function updateEvent(Event $event, array $data): bool
     // Filter out the event_image from the data array as it's not a column
     unset($data['event_image']);
 
-    return $event->update($data);
+    $updated = $event->update($data);
+
+    Cache::forget('tfidf_idf_dictionary');
+    app(PreferenceService::class)->clearCache();
+
+    return $updated;
 }
     public function getUserVolunteerStats(User $user): array
     {

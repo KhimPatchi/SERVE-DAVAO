@@ -4,129 +4,172 @@ namespace App\Services;
 
 use App\Models\Event;
 use App\Models\EventVolunteer;
-use Illuminate\Support\Facades\Cache;
+use App\Models\User;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 
 class PreferenceService
 {
     /**
-     * Get popular preference tags from existing events
-     * 
+     * Stop words and generic event/platform filler words removed when shortening
+     * preference keywords extracted from event skills_preferred.
+     *
+     * @var array<int, string>
+     */
+    private const FILLER_WORDS = [
+        'the', 'a', 'an', 'and', 'or', 'but', 'for', 'of', 'in', 'on', 'at', 'to',
+        'with', 'by', 'from', 'as', 'into', 'our', 'your', 'their', 'all', 'is', 'are',
+        'be', 'program', 'programs', 'event', 'events', 'volunteer', 'volunteers',
+        'volunteering', 'activity', 'activities', 'community', 'service', 'services',
+        'project', 'projects', 'initiative', 'initiatives', 'outreach', 'drive', 'drives',
+        'campaign', 'campaigns', 'session', 'sessions', 'workshop', 'workshops',
+        'training', 'assistance', 'support', 'work', 'help', 'helping', 'join',
+        'needed', 'preferred', 'skill', 'skills', 'basic', 'general', 'various',
+        'local', 'davao', 'city', 'philippines', 'people', 'individuals', 'others',
+    ];
+
+    /**
+     * Get popular preference tags from active volunteer events on the platform.
+     *
      * @param int $limit Maximum number of tags to return
-     * @return Collection
      */
     public function getPopularTags($limit = 20): Collection
     {
-        return Cache::remember('popular_preference_tags', 3600, function () use ($limit) {
-            $tags = Event::active()
+        $allTags = Cache::remember('popular_preference_tags', 3600, function () {
+            $counts = Event::active()
                 ->whereNotNull('skills_preferred')
                 ->where('skills_preferred', '!=', '')
                 ->pluck('skills_preferred')
-                ->flatMap(function ($preferences) {
-                    // Split by comma and filter empty values
-                    return array_filter(
-                        explode(',', $preferences),
-                        fn($tag) => !empty(trim($tag))
-                    );
-                })
-                ->map(function ($tag) {
-                    // Normalize: trim whitespace and convert to lowercase for consistency
-                    return strtolower(trim($tag));
-                })
-                ->filter(function ($tag) {
-                    // Remove empty tags after trimming
-                    return !empty($tag) && strlen($tag) > 1;
-                })
+                ->flatMap(fn ($preferences) => $this->extractKeywords((string) $preferences)->unique())
                 ->countBy()
-                ->sortDesc()
-                ->take($limit);
+                ->sortBy(fn ($count, $tag) => [-$count, $tag]);
 
-            // Convert to array with tag name and event count
-            // Use ucwords to capitalize first letter of each word for display
-            return $tags->map(function ($count, $tag) use ($tags) {
+            if ($counts->isEmpty()) {
+                return collect();
+            }
+
+            $maxCount = max(1, (int) $counts->max());
+
+            return $counts->map(function ($count, $tag) use ($maxCount) {
                 return [
-                    'name' => ucwords($tag), // Capitalize for display
+                    'name'        => ucwords($tag),
                     'event_count' => $count,
-                    'popularity' => round($count / max($tags->values()->toArray()) * 100, 0)
+                    'popularity'  => round(($count / $maxCount) * 100, 0),
                 ];
             })->values();
         });
+
+        return $allTags->take($limit)->values();
     }
 
     /**
-     * Get all unique categories from events
-     * 
-     * @return Collection
+     * Get all unique categories from active events.
      */
     public function getCategories(): Collection
     {
         return Cache::remember('event_categories', 3600, function () {
-            // Extract common words from event titles and descriptions
-            // This is  a simple implementation - can be enhanced with NLP
-            $categories = Event::active()
+            $stopWords = ['the', 'a', 'an', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for', 'event', 'program', 'drive'];
+
+            return Event::active()
                 ->get()
                 ->flatMap(function ($event) {
-                    $words = [];
-                    
-                    // Extract from title
-                    if ($event->title) {
-                        $titleWords = preg_split('/\s+/', strtolower($event->title));
-                        $words = array_merge($words, $titleWords);
+                    if (! $event->title) {
+                        return [];
                     }
-                    
-                    return $words;
+
+                    return preg_split('/\s+/', strtolower($event->title)) ?: [];
                 })
-                ->filter(function ($word) {
-                    // Filter out common words and keep meaningful categories
-                    $stopWords = ['the', 'a', 'an', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for', 'event', 'program', 'drive'];
-                    return !in_array($word, $stopWords) && strlen($word) > 3;
-                })
+                ->filter(fn ($word) => ! in_array($word, $stopWords, true) && strlen($word) > 3)
                 ->countBy()
                 ->sortDesc()
                 ->take(10)
                 ->keys();
-
-            return $categories;
         });
     }
 
     /**
-     * Get suggested preferences for a user based on their behavior
-     * 
+     * Get suggested preferences for a user based on events they have joined.
+     *
      * @param int $userId
-     * @return Collection
      */
     public function getSuggestedPreferences($userId): Collection
     {
-        // Get events the user has joined
+        $existingKeywords = collect();
+        $user = User::find($userId);
+        if ($user && filled($user->preferences)) {
+            $existingKeywords = $this->extractKeywords((string) $user->preferences);
+        }
+
         $joinedEvents = EventVolunteer::where('volunteer_id', $userId)
             ->join('events', 'events.id', '=', 'event_volunteers.event_id')
             ->pluck('events.skills_preferred');
 
-        // Extract preferences from joined events
-        $implicitPreferences = $joinedEvents
-            ->flatMap(function ($preferences) {
-                return explode(',', $preferences ?? '');
-            })
-            ->map(function ($tag) {
-                return trim($tag);
-            })
-            ->filter(function ($tag) {
-                return !empty($tag);
-            })
+        return $joinedEvents
+            ->flatMap(fn ($preferences) => $this->extractKeywords((string) ($preferences ?? ''))->unique())
+            ->reject(fn ($tag) => $existingKeywords->contains($tag))
             ->countBy()
-            ->sortDesc()
+            ->sortBy(fn ($count, $tag) => [-$count, $tag])
             ->take(5)
-            ->keys();
-
-        return $implicitPreferences;
+            ->keys()
+            ->map(fn ($tag) => ucwords($tag))
+            ->values();
     }
 
     /**
-     * Clear preference tags cache
-     * Call this when new events are created or updated
-     * 
-     * @return void
+     * Split raw comma/conjunction-separated text into short, consistent lowercase keywords.
+     */
+    public function extractKeywords(string $rawText): Collection
+    {
+        if (trim($rawText) === '') {
+            return collect();
+        }
+
+        $segments = preg_split('/\s*(?:,|;|\/|\||&|\band\b)\s*/i', $rawText) ?: [];
+
+        return collect($segments)
+            ->map(fn ($segment) => $this->normalizeKeyword($segment))
+            ->filter()
+            ->unique()
+            ->values();
+    }
+
+    /**
+     * Normalize and shorten a single preference phrase while preserving meaning.
+     */
+    public function normalizeKeyword(string $raw): ?string
+    {
+        $cleaned = strtolower(trim($raw));
+        $cleaned = preg_replace('/[^a-z0-9\s-]/', ' ', $cleaned) ?? '';
+        $cleaned = str_replace('-', ' ', $cleaned);
+        $cleaned = preg_replace('/\s+/', ' ', trim($cleaned)) ?? '';
+
+        if ($cleaned === '') {
+            return null;
+        }
+
+        $words = array_values(array_filter(
+            explode(' ', $cleaned),
+            fn ($word) => $word !== '' && strlen($word) > 1 && ! in_array($word, self::FILLER_WORDS, true)
+        ));
+
+        if (empty($words)) {
+            return null;
+        }
+
+        if (count($words) >= 3) {
+            $words = str_ends_with($words[0], 'ing')
+                ? [$words[0]]
+                : array_slice($words, 0, 2);
+        }
+
+        $normalized = implode(' ', $words);
+
+        return strlen($normalized) > 1 ? $normalized : null;
+    }
+
+    /**
+     * Clear preference tags cache.
+     * Call this when new events are created or updated.
      */
     public function clearCache(): void
     {

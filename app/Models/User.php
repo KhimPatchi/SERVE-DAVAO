@@ -127,6 +127,56 @@ class User extends Authenticatable
         return filled($this->preferences) || filled($this->interests);
     }
 
+    /**
+     * Return the recommendation-required profile fields that are still incomplete.
+     *
+     * Matches the inputs consumed by ContentBasedFilteringService:
+     * preferences/interests, coordinates, preferred_radius, available days, and time range.
+     *
+     * @return array<string, string>
+     */
+    public function missingRecommendationProfileFields(): array
+    {
+        $missing = [];
+
+        if (! $this->hasPreferenceSignal()) {
+            $missing['preferences'] = 'Preferred activities or interests';
+        }
+
+        if ($this->latitude === null || $this->longitude === null) {
+            $missing['location'] = 'Location on the map';
+        }
+
+        if ($this->preferred_radius === null || (float) $this->preferred_radius <= 0) {
+            $missing['preferred_radius'] = 'Maximum travel distance';
+        }
+
+        $availability = (string) ($this->availability ?? '');
+        $hasDays = preg_match(
+            '/\b(mon|tue|wed|thu|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekends?|weekdays?|everyday|any|flexible)\b/i',
+            $availability
+        ) === 1;
+        $hasTimeRange = preg_match(
+            '/\d{1,2}(?::\d{2})?\s*(?:am|pm)\s*(?:to|-|–)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)/i',
+            $availability
+        ) === 1;
+
+        if (! $hasDays) {
+            $missing['available_days'] = 'Available days';
+        }
+
+        if (! $hasTimeRange) {
+            $missing['available_time_range'] = 'Available time range';
+        }
+
+        return $missing;
+    }
+
+    public function hasCompletedRecommendationProfile(): bool
+    {
+        return empty($this->missingRecommendationProfileFields());
+    }
+
     // CLEAN STATS METHODS
     public function getVolunteerStats(): array
     {

@@ -556,6 +556,12 @@
   </div>
 
   @auth
+    @if(!auth()->user()->isVerifiedOrganizer() && !auth()->user()->hasCompletedRecommendationProfile() && !request()->routeIs('profile.*', 'onboarding.*'))
+      @include('partials.cold-start-modal')
+    @endif
+  @endauth
+
+  @auth
     <!-- Mobile Bottom Navigation Bar -->
     <nav class="mobile-bottom-nav md:hidden">
       <a href="{{ route('dashboard') }}" class="mobile-nav-item {{ request()->routeIs('dashboard') ? 'active' : '' }}">
