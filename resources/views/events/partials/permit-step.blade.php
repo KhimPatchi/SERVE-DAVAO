@@ -493,11 +493,6 @@
     function autoFillFromText(text) {
         if (!text) return;
 
-        const permitMatch = text.match(/(?:permit\s*(?:no\.?|number|#)?[:\s]*)([A-Za-z0-9\-\/]{4,40})/i);
-        if (permitMatch && permitMatch[1]) {
-            fillIfEmpty('permit_number', permitMatch[1].trim());
-        }
-
         if (/office\s+of\s+the\s+city\s+mayor/i.test(text)) {
             fillIfEmpty('issuing_authority', 'Office of the City Mayor - Davao City');
         } else if (/business\s+bureau/i.test(text)) {
