@@ -149,24 +149,102 @@
         </div>
       </div>
 
-      <!-- Quick Stats -->
-      <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
-        <h3 class="font-semibold text-gray-900 mb-4 flex items-center gap-2">
-          <i class="bi bi-activity text-gray-600"></i>
-          Account Stats
-        </h3>
-        <div class="space-y-4">
-          <div class="flex justify-between items-center">
-            <span class="text-gray-600">Member Since</span>
-            <span class="font-semibold text-gray-900">{{ $user->created_at->format('M Y') }}</span>
-          </div>
-          <div class="flex justify-between items-center">
-            <span class="text-gray-600">Events Joined</span>
-            <span class="font-semibold text-gray-900">12</span>
-          </div>
-          <div class="flex justify-between items-center">
-            <span class="text-gray-600">Hours Volunteered</span>
-            <span class="font-semibold text-gray-900">48h</span>
+      <!-- Account Status Card -->
+      <div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+        <div class="border-b border-gray-200 px-6 py-5 bg-gray-50">
+          <h2 class="text-xl font-semibold text-gray-900 flex items-center gap-3">
+            <i class="bi bi-person-check text-gray-700 text-xl"></i>
+            Account Status
+          </h2>
+          <p class="text-gray-600 mt-1 text-sm">Your account information and verification status</p>
+        </div>
+        <div class="p-6">
+          <div class="space-y-4">
+            <div class="flex justify-between items-center p-3 bg-gray-50 rounded-lg">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-gray-100 rounded-lg flex items-center justify-center">
+                  <i class="bi bi-envelope-check text-gray-700"></i>
+                </div>
+                <div>
+                  <span class="block text-sm font-medium text-gray-700">Email Verified</span>
+                  <span class="text-xs text-gray-500">Account security</span>
+                </div>
+              </div>
+              @if($user->hasVerifiedEmail())
+                <span class="bg-green-50 text-green-700 text-sm font-medium px-3 py-1 rounded-full flex items-center gap-1">
+                  <i class="bi bi-check-circle-fill"></i>
+                  Verified
+                </span>
+              @else
+                <span class="bg-yellow-100 text-yellow-800 text-sm font-semibold px-3 py-1 rounded-full flex items-center gap-1">
+                  <i class="bi bi-clock"></i>
+                  Pending
+                </span>
+              @endif
+            </div>
+
+            <div class="flex justify-between items-center p-3 bg-gray-50 rounded-lg">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-gray-100 rounded-lg flex items-center justify-center">
+                  <i class="bi bi-calendar-check text-gray-700"></i>
+                </div>
+                <div>
+                  <span class="block text-sm font-medium text-gray-700">Member Since</span>
+                  <span class="text-xs text-gray-500">Community member</span>
+                </div>
+              </div>
+              <span class="text-sm font-medium text-gray-900">
+                {{ $user->created_at->format('M j, Y') }}
+              </span>
+            </div>
+
+            @if($user->isVerifiedOrganizer())
+              <div class="flex justify-between items-center p-3 bg-gray-50 rounded-lg">
+                <div class="flex items-center gap-3">
+                  <div class="w-10 h-10 bg-gray-100 rounded-lg flex items-center justify-center">
+                    <i class="bi bi-patch-check text-gray-700"></i>
+                  </div>
+                  <div>
+                    <span class="block text-sm font-medium text-gray-700">Organizer Status</span>
+                    <span class="text-xs text-gray-500">Event creation</span>
+                  </div>
+                </div>
+                <span class="bg-blue-50 text-blue-700 text-sm font-medium px-3 py-1 rounded-full flex items-center gap-1">
+                  <i class="bi bi-star-fill"></i>
+                  Verified
+                </span>
+              </div>
+            @endif
+
+            <div class="flex justify-between items-center p-3 bg-gray-50 rounded-lg">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-gray-100 rounded-lg flex items-center justify-center">
+                  <i class="bi bi-calendar-event text-gray-700"></i>
+                </div>
+                <div>
+                  <span class="block text-sm font-medium text-gray-700">Events Joined</span>
+                  <span class="text-xs text-gray-500">{{ $user->isVerifiedOrganizer() ? 'Organized events' : 'Volunteer activities' }}</span>
+                </div>
+              </div>
+              <span class="text-sm font-semibold text-gray-900">
+                {{ $eventsCount }}
+              </span>
+            </div>
+
+            <div class="flex justify-between items-center p-3 bg-gray-50 rounded-lg">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-gray-100 rounded-lg flex items-center justify-center">
+                  <i class="bi bi-clock-history text-gray-700"></i>
+                </div>
+                <div>
+                  <span class="block text-sm font-medium text-gray-700">Hours Volunteered</span>
+                  <span class="text-xs text-gray-500">Certified hours</span>
+                </div>
+              </div>
+              <span class="text-sm font-semibold text-gray-900">
+                {{ $formattedHours }}
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -747,76 +825,6 @@
           </div>
         </div>
         @endif
-
-        <!-- Account Status Card -->
-        <div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-          <div class="border-b border-gray-200 px-6 py-5 bg-gray-50">
-            <h2 class="text-xl font-semibold text-gray-900 flex items-center gap-3">
-              <i class="bi bi-person-check text-gray-700 text-xl"></i>
-              Account Status
-            </h2>
-            <p class="text-gray-600 mt-1 text-sm">Your account information and verification status</p>
-          </div>
-          <div class="p-6">
-            <div class="space-y-4">
-              <div class="flex justify-between items-center p-3 bg-gray-50 rounded-lg">
-                <div class="flex items-center gap-3">
-                  <div class="w-10 h-10 bg-gray-100 rounded-lg flex items-center justify-center">
-                    <i class="bi bi-envelope-check text-gray-700"></i>
-                  </div>
-                  <div>
-                    <span class="block text-sm font-medium text-gray-700">Email Verified</span>
-                    <span class="text-xs text-gray-500">Account security</span>
-                  </div>
-                </div>
-                @if($user->hasVerifiedEmail())
-                  <span class="bg-green-50 text-green-700 text-sm font-medium px-3 py-1 rounded-full flex items-center gap-1">
-                    <i class="bi bi-check-circle-fill"></i>
-                    Verified
-                  </span>
-                @else
-                  <span class="bg-yellow-100 text-yellow-800 text-sm font-semibold px-3 py-1 rounded-full flex items-center gap-1">
-                    <i class="bi bi-clock"></i>
-                    Pending
-                  </span>
-                @endif
-              </div>
-
-              <div class="flex justify-between items-center p-3 bg-gray-50 rounded-lg">
-                <div class="flex items-center gap-3">
-                  <div class="w-10 h-10 bg-gray-100 rounded-lg flex items-center justify-center">
-                    <i class="bi bi-calendar-check text-gray-700"></i>
-                  </div>
-                  <div>
-                    <span class="block text-sm font-medium text-gray-700">Member Since</span>
-                    <span class="text-xs text-gray-500">Community member</span>
-                  </div>
-                </div>
-                <span class="text-sm font-medium text-gray-900">
-                  {{ $user->created_at->format('M j, Y') }}
-                </span>
-              </div>
-
-              @if($user->isVerifiedOrganizer())
-                <div class="flex justify-between items-center p-3 bg-gray-50 rounded-lg">
-                  <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 bg-gray-100 rounded-lg flex items-center justify-center">
-                      <i class="bi bi-patch-check text-gray-700"></i>
-                    </div>
-                    <div>
-                      <span class="block text-sm font-medium text-gray-700">Organizer Status</span>
-                      <span class="text-xs text-gray-500">Event creation</span>
-                    </div>
-                  </div>
-                  <span class="bg-blue-50 text-blue-700 text-sm font-medium px-3 py-1 rounded-full flex items-center gap-1">
-                    <i class="bi bi-star-fill"></i>
-                    Verified
-                  </span>
-                </div>
-              @endif
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   </div>

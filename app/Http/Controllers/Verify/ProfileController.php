@@ -26,13 +26,28 @@ class ProfileController extends Controller
      */
     public function edit()
     {
+        $user = Auth::user();
         $popularTags = $this->preferenceService->getPopularTags(20);
-        $suggestedPreferences = $this->preferenceService->getSuggestedPreferences(auth()->id());
-        
+        $suggestedPreferences = $this->preferenceService->getSuggestedPreferences($user->id);
+
+        if ($user->isVerifiedOrganizer()) {
+            $eventsCount = $user->organizedEvents()->count();
+            $hoursVolunteered = 0.0;
+        } else {
+            $volunteerStats = $user->getVolunteerStats();
+            $eventsCount = (int) ($volunteerStats['total_volunteers'] ?? 0);
+            $hoursVolunteered = (float) ($volunteerStats['total_hours'] ?? 0);
+        }
+
+        $formattedHours = rtrim(rtrim(number_format($hoursVolunteered, 2, '.', ''), '0'), '.') . 'h';
+
         return view('profile.edit', [
-            'user' => Auth::user(),
-            'popularTags' => $popularTags,
-            'suggestedPreferences' => $suggestedPreferences
+            'user'                 => $user,
+            'popularTags'          => $popularTags,
+            'suggestedPreferences' => $suggestedPreferences,
+            'eventsCount'          => $eventsCount,
+            'hoursVolunteered'     => $hoursVolunteered,
+            'formattedHours'       => $formattedHours,
         ]);
     }
 
