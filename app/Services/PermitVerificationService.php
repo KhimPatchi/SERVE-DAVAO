@@ -64,15 +64,14 @@ class PermitVerificationService
         }
 
         $permit = OrganizerPermit::create([
-            'user_id'                => $user->id,
-            'organization_name'      => trim((string) $permitData['organization_name']),
-            'permit_number'          => trim((string) $permitData['permit_number']),
-            'issuing_authority'      => trim((string) $permitData['issuing_authority']),
-            'permit_issue_date'      => $permitData['permit_issue_date'],
-            'permit_expiration_date' => $permitData['permit_expiration_date'],
-            'document_path'          => $path,
-            'document_mime'          => $storedMime,
-            'status'                 => OrganizerPermit::STATUS_PENDING,
+            'user_id'           => $user->id,
+            'organization_name' => trim((string) $permitData['organization_name']),
+            'permit_number'     => trim((string) $permitData['permit_number']),
+            'issuing_authority' => trim((string) $permitData['issuing_authority']),
+            'permit_issue_date' => $permitData['permit_issue_date'],
+            'document_path'     => $path,
+            'document_mime'     => $storedMime,
+            'status'            => OrganizerPermit::STATUS_PENDING,
         ]);
 
         $permit->update([
@@ -92,7 +91,6 @@ class PermitVerificationService
             'ocr_data'      => $inspection['ocr_data'],
             'verified_at'   => $finalStatus === OrganizerPermit::STATUS_VERIFIED ? now() : null,
             'rejected_at'   => $finalStatus === OrganizerPermit::STATUS_REJECTED ? now() : null,
-            'expired_at'    => $finalStatus === OrganizerPermit::STATUS_EXPIRED ? now() : null,
         ]);
 
         $freshPermit = $permit->fresh();
@@ -215,22 +213,19 @@ class PermitVerificationService
         $hasOrgName      = $hasMinLength && $normOrg !== '' && str_contains($normOcr, $normOrg);
         $hasAuthority    = $hasMinLength && $normAuthority !== '' && str_contains($normOcr, $normAuthority);
         $hasIssueDate    = $hasMinLength && $this->hasDateSignal($normOcr, $permit->permit_issue_date);
-        $hasExpiryDate   = $hasMinLength && $this->hasDateSignal($normOcr, $permit->permit_expiration_date);
 
         $hasValidFileSignature = $this->hasValidStoredFileSignature($permit);
         $hasAnyPermitSignal    = $hasOrgName
             || $hasPermitNumber
             || $hasAuthority
             || $hasIssueDate
-            || $hasExpiryDate
             || ($hasMinLength && str_contains($normOcr, 'permit'));
 
         $requiredFieldsPassed = $hasMinLength
             && $hasOrgName
             && $hasPermitNumber
             && $hasAuthority
-            && $hasIssueDate
-            && $hasExpiryDate;
+            && $hasIssueDate;
 
         $missingRequiredReasons = [];
         if (!$hasMinLength) {
@@ -247,9 +242,6 @@ class PermitVerificationService
             }
             if (!$hasIssueDate) {
                 $missingRequiredReasons[] = 'Permit issue date was not found in the document text.';
-            }
-            if (!$hasExpiryDate) {
-                $missingRequiredReasons[] = 'Permit expiration date was not found in the document text.';
             }
         }
 
@@ -278,28 +270,22 @@ class PermitVerificationService
             ? null
             : 'Entered permit number could not be matched in the scanned document text.';
 
-        // Check 4: date validity in app timezone AND evidenced in OCR text
-        $tz     = config('app.timezone');
-        $today  = Carbon::today($tz);
-        $issue  = $permit->permit_issue_date?->copy()->startOfDay();
-        $expiry = $permit->permit_expiration_date?->copy()->startOfDay();
+        // Check 4: issue date validity in app timezone AND evidenced in OCR text
+        $tz    = config('app.timezone');
+        $today = Carbon::today($tz);
+        $issue = $permit->permit_issue_date?->copy()->startOfDay();
 
-        $issueValid       = $issue !== null && $issue->lte($today);
-        $rangeValid       = $issue !== null && $expiry !== null && $expiry->gte($issue);
-        $datesEvidenced   = $hasIssueDate && $hasExpiryDate;
-        $notExpired       = $expiry !== null && $expiry->gte($today);
-        $isPastExpiration = $issueValid && $rangeValid && $datesEvidenced && !$notExpired;
-        $dateCheckPassed  = $issueValid && $rangeValid && $datesEvidenced && $notExpired;
+        $issueValid      = $issue !== null && $issue->lte($today);
+        $dateEvidenced   = $hasIssueDate;
+        $dateCheckPassed = $issueValid && $dateEvidenced;
 
         $dateReason = null;
-        if (!$issueValid) {
+        if ($issue === null) {
+            $dateReason = 'Permit issue date is required.';
+        } elseif (!$issueValid) {
             $dateReason = 'Permit issue date cannot be in the future.';
-        } elseif (!$rangeValid) {
-            $dateReason = 'Permit expiration date must be on or after the issue date.';
-        } elseif (!$datesEvidenced) {
-            $dateReason = 'Entered issue and expiration dates could not both be verified in the scanned document text.';
-        } elseif (!$notExpired) {
-            $dateReason = 'Permit expiration date is already in the past.';
+        } elseif (!$dateEvidenced) {
+            $dateReason = 'Entered issue date could not be verified in the scanned document text.';
         }
 
         // Check 5: QR payload present, https URL, and allowlisted host
@@ -330,7 +316,6 @@ class PermitVerificationService
                     'has_permit_number'     => $hasPermitNumber,
                     'has_issuing_authority' => $hasAuthority,
                     'has_issue_date'        => $hasIssueDate,
-                    'has_expiration_date'   => $hasExpiryDate,
                 ],
             ],
             'organization_name_matches' => [
@@ -346,12 +331,10 @@ class PermitVerificationService
                 'reason' => $permitReason,
             ],
             'date_valid' => [
-                'passed'             => $dateCheckPassed,
-                'reason'             => $dateReason,
-                'is_past_expiration' => $isPastExpiration,
-                'dates_evidenced'    => $datesEvidenced,
-                'issue_date'         => $issue?->toDateString(),
-                'expiration_date'    => $expiry?->toDateString(),
+                'passed'         => $dateCheckPassed,
+                'reason'         => $dateReason,
+                'date_evidenced' => $dateEvidenced,
+                'issue_date'     => $issue?->toDateString(),
             ],
             'qr_present_and_official' => [
                 'passed'             => $qrCheckPassed,
@@ -369,20 +352,9 @@ class PermitVerificationService
             && $dateCheckPassed
             && $qrCheckPassed;
 
-        $onlyPastExpiryFailed = $hasValidFileSignature
-            && $requiredFieldsPassed
-            && $orgCheckPassed
-            && $permitCheckPassed
-            && $qrCheckPassed
-            && !$dateCheckPassed
-            && $isPastExpiration;
-
         if ($allPassed) {
             $status = OrganizerPermit::STATUS_VERIFIED;
             $reason = 'Your Davao City LGU permit passed all automatic verification checks.';
-        } elseif ($onlyPastExpiryFailed) {
-            $status = OrganizerPermit::STATUS_EXPIRED;
-            $reason = 'The submitted permit has already expired as of ' . ($expiry?->format('M d, Y') ?? 'today') . '. Please submit a renewed Davao City LGU permit.';
         } elseif (!$hasValidFileSignature || !$hasMinLength || !$hasAnyPermitSignal) {
             $status = OrganizerPermit::STATUS_REJECTED;
             if (!$hasValidFileSignature) {
@@ -447,31 +419,6 @@ class PermitVerificationService
             'image/jpeg', 'image/jpg' => str_starts_with($head, "\xFF\xD8\xFF"),
             default                   => false,
         };
-    }
-
-    /**
-     * Lazily expire any verified permits for this user whose expiration date is before today.
-     */
-    public function expireStalePermitsForUser(User $user): int
-    {
-        $today = Carbon::today(config('app.timezone'))->toDateString();
-
-        $stalePermits = $user->organizerPermits()
-            ->where('status', OrganizerPermit::STATUS_VERIFIED)
-            ->whereDate('permit_expiration_date', '<', $today)
-            ->get();
-
-        foreach ($stalePermits as $permit) {
-            $permit->update([
-                'status'        => OrganizerPermit::STATUS_EXPIRED,
-                'expired_at'    => now(),
-                'status_reason' => 'Your Davao City LGU permit expired on ' . ($permit->permit_expiration_date?->format('M d, Y') ?? 'a past date') . '. Please submit a renewed permit to continue creating new events.',
-            ]);
-
-            $this->notificationService->notifyOrganizerPermitStatus($permit->fresh());
-        }
-
-        return $stalePermits->count();
     }
 
     private function hasDateSignal(string $normOcr, ?Carbon $date): bool

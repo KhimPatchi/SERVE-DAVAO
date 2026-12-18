@@ -162,8 +162,6 @@ class EventController extends Controller
                              ->with('error', 'You need to be a verified organizer to create events. Please apply to become an organizer first.');
         }
 
-        $this->permitService->expireStalePermitsForUser($user);
-
         $approvedVerification = $user->organizerVerification()
             ->where('status', 'approved')
             ->latest('id')
@@ -189,8 +187,6 @@ class EventController extends Controller
                              ->with('error', 'You need to be a verified organizer to create events.');
         }
 
-        $this->permitService->expireStalePermitsForUser($user);
-
         try {
             $validated = $request->validated();
 
@@ -199,7 +195,6 @@ class EventController extends Controller
                 'permit_number',
                 'issuing_authority',
                 'permit_issue_date',
-                'permit_expiration_date',
                 'permit_document',
                 'ocr_text',
                 'qr_payload',

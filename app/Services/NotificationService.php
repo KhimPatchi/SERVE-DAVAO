@@ -427,13 +427,9 @@ class NotificationService
             return;
         }
 
-        $expiryText = $permit->permit_expiration_date
-            ? $permit->permit_expiration_date->format('M d, Y')
-            : 'N/A';
-
         $reasonText = $permit->status_reason ? " Reason: {$permit->status_reason}" : '';
 
-        $message = "Your Davao City LGU permit ({$permit->permit_number}) status is {$meta['label']} (expires {$expiryText}).{$reasonText}";
+        $message = "Your Davao City LGU permit ({$permit->permit_number}) status is {$meta['label']}.{$reasonText}";
 
         $this->create(
             $organizer,
@@ -442,9 +438,8 @@ class NotificationService
             $message,
             route('events.create'),
             [
-                'permit_id'       => $permit->id,
-                'status'          => $permit->status,
-                'expiration_date' => $permit->permit_expiration_date?->toDateString(),
+                'permit_id' => $permit->id,
+                'status'    => $permit->status,
             ]
         );
     }

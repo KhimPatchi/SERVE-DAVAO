@@ -45,7 +45,7 @@
                         Latest Submission: Permit #{{ $latestPermit->permit_number }} · {{ $latestPermit->organization_name }}
                     </p>
                     <p class="text-xs text-gray-600">
-                        Issued {{ $latestPermit->permit_issue_date?->format('M d, Y') ?? 'N/A' }} · Expires {{ $latestPermit->permit_expiration_date?->format('M d, Y') ?? 'N/A' }}
+                        Issued {{ $latestPermit->permit_issue_date?->format('M d, Y') ?? 'N/A' }}
                     </p>
                 </div>
 
@@ -171,7 +171,7 @@
                 @enderror
             </div>
 
-            <div>
+            <div class="md:col-span-2">
                 <label for="permit_issue_date" class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2.5 pl-1">
                     Permit Issue Date <span class="text-red-500">*</span>
                 </label>
@@ -184,23 +184,6 @@
                     class="w-full h-14 px-5 text-base font-medium border-gray-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all text-gray-600"
                 >
                 @error('permit_issue_date')
-                    <p class="mt-1.5 text-sm text-red-600 font-medium">{{ $message }}</p>
-                @enderror
-            </div>
-
-            <div>
-                <label for="permit_expiration_date" class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2.5 pl-1">
-                    Permit Expiration Date <span class="text-red-500">*</span>
-                </label>
-                <input
-                    type="date"
-                    id="permit_expiration_date"
-                    name="permit_expiration_date"
-                    required
-                    value="{{ old('permit_expiration_date') }}"
-                    class="w-full h-14 px-5 text-base font-medium border-gray-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all text-gray-600"
-                >
-                @error('permit_expiration_date')
                     <p class="mt-1.5 text-sm text-red-600 font-medium">{{ $message }}</p>
                 @enderror
             </div>
@@ -217,7 +200,7 @@
                         <div>
                             <p class="font-semibold text-xs text-gray-900">{{ $item->permit_number }} — {{ $item->organization_name }}</p>
                             <p class="text-[11px] text-gray-500">
-                                Submitted {{ $item->created_at?->format('M d, Y g:i A') }} · Expires {{ $item->permit_expiration_date?->format('M d, Y') }}
+                                Submitted {{ $item->created_at?->format('M d, Y g:i A') }}
                             </p>
                         </div>
                         <div class="flex items-center gap-3">
@@ -271,6 +254,9 @@
     }
 
     let lastAutoExtractedTitle = '';
+    let lastAutoFilledAuthority = '';
+    let lastAutoFilledIssueDate = '';
+    let scanRequestId = 0;
 
     function setScanStatus(message, tone) {
         statusBox.classList.remove(
@@ -296,7 +282,30 @@
         const el = document.getElementById(id);
         if (el && el.value.trim() === '') {
             el.value = value;
+            if (id === 'issuing_authority') lastAutoFilledAuthority = value;
+            if (id === 'permit_issue_date') lastAutoFilledIssueDate = value;
         }
+    }
+
+    function resetAutoFilledFields() {
+        const authorityEl = document.getElementById('issuing_authority');
+        if (authorityEl && lastAutoFilledAuthority !== '' && authorityEl.value === lastAutoFilledAuthority) {
+            authorityEl.value = '';
+        }
+
+        const issueDateEl = document.getElementById('permit_issue_date');
+        if (issueDateEl && lastAutoFilledIssueDate !== '' && issueDateEl.value === lastAutoFilledIssueDate) {
+            issueDateEl.value = '';
+        }
+
+        const titleEl = document.getElementById('title');
+        if (titleEl && lastAutoExtractedTitle !== '' && titleEl.value.trim() === lastAutoExtractedTitle) {
+            titleEl.value = '';
+        }
+
+        lastAutoFilledAuthority = '';
+        lastAutoFilledIssueDate = '';
+        lastAutoExtractedTitle = '';
     }
 
     function normalizeForCompare(str) {
@@ -507,9 +516,6 @@
         if (isoDates.length >= 1) {
             fillIfEmpty('permit_issue_date', isoDates[0]);
         }
-        if (isoDates.length >= 2) {
-            fillIfEmpty('permit_expiration_date', isoDates[isoDates.length - 1]);
-        }
     }
 
     function decodeQrFromCanvas(canvas) {
@@ -577,7 +583,10 @@
     }
 
     fileInput.addEventListener('change', async function () {
+        const requestId = ++scanRequestId;
         const file = fileInput.files && fileInput.files[0];
+
+        resetAutoFilledFields();
         ocrInput.value = '';
         qrInput.value = '';
 
@@ -587,13 +596,23 @@
 
         if (!file) {
             statusBox.classList.add('hidden');
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                if (submitBtn.dataset.originalText) {
+                    submitBtn.textContent = submitBtn.dataset.originalText;
+                    delete submitBtn.dataset.originalText;
+                }
+                delete submitBtn.dataset.scanning;
+            }
             return;
         }
 
         if (submitBtn) {
             submitBtn.disabled = true;
             submitBtn.dataset.scanning = '1';
-            submitBtn.dataset.originalText = submitBtn.textContent;
+            if (!submitBtn.dataset.originalText) {
+                submitBtn.dataset.originalText = submitBtn.textContent;
+            }
             submitBtn.textContent = 'Scanning Permit...';
         }
 
@@ -601,6 +620,8 @@
 
         try {
             const canvas = await renderFileToCanvas(file);
+            if (requestId !== scanRequestId) return;
+
             const qrValue = decodeQrFromCanvas(canvas);
             if (qrValue) {
                 qrInput.value = qrValue;
@@ -610,9 +631,12 @@
             let ocrLines = [];
             if (window.Tesseract && typeof window.Tesseract.recognize === 'function') {
                 const ocrResult = await window.Tesseract.recognize(canvas, 'eng');
+                if (requestId !== scanRequestId) return;
                 extractedText = (ocrResult && ocrResult.data && ocrResult.data.text) ? ocrResult.data.text.trim() : '';
                 ocrLines = (ocrResult && ocrResult.data && Array.isArray(ocrResult.data.lines)) ? ocrResult.data.lines : [];
             }
+
+            if (requestId !== scanRequestId) return;
 
             if (extractedText) {
                 ocrInput.value = extractedText;
@@ -631,9 +655,10 @@
                 setScanStatus('Automatic scan could not extract text or QR details. You may still complete the fields and submit.', 'warn');
             }
         } catch (err) {
+            if (requestId !== scanRequestId) return;
             setScanStatus('Automatic document scanning is unavailable right now. You may still fill in the form and submit.', 'warn');
         } finally {
-            if (submitBtn) {
+            if (requestId === scanRequestId && submitBtn) {
                 submitBtn.disabled = false;
                 if (submitBtn.dataset.originalText) {
                     submitBtn.textContent = submitBtn.dataset.originalText;

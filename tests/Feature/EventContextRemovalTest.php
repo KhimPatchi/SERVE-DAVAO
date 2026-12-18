@@ -78,7 +78,6 @@ it('stores a new event without skills_preferred and saves skills_preferred as nu
     $tz = config('app.timezone');
     $date = now()->addDays(4)->format('Y-m-d');
     $issue = Carbon::today($tz)->subDays(5);
-    $expiry = Carbon::today($tz)->addMonths(6);
 
     $response = $this->actingAs($organizer)->post(route('events.store'), [
         'title'                  => 'Urban Gardening Workshop',
@@ -95,9 +94,8 @@ it('stores a new event without skills_preferred and saves skills_preferred as nu
         'permit_number'          => 'BP-2026-888',
         'issuing_authority'      => 'Office of the City Mayor - Davao City',
         'permit_issue_date'      => $issue->toDateString(),
-        'permit_expiration_date' => $expiry->toDateString(),
         'permit_document'        => UploadedFile::fake()->image('permit.png'),
-        'ocr_text'               => "Office of the City Mayor - Davao City\nMAYOR'S PERMIT\nPermit No: BP-2026-888\nIssued to: Davao Helpers\nEvent Title: Urban Gardening Workshop\nDate Issued: {$issue->toDateString()}\nValid Until: {$expiry->toDateString()}",
+        'ocr_text'               => "Office of the City Mayor - Davao City\nMAYOR'S PERMIT\nPermit No: BP-2026-888\nIssued to: Davao Helpers\nEvent Title: Urban Gardening Workshop\nDate Issued: {$issue->toDateString()}",
         'qr_payload'             => 'https://davaocity.gov.ph/verify/BP-2026-888',
     ]);
 

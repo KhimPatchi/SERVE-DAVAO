@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -25,7 +24,6 @@ class OrganizerPermit extends Model
         'permit_number',
         'issuing_authority',
         'permit_issue_date',
-        'permit_expiration_date',
         'document_path',
         'document_mime',
         'status',
@@ -37,12 +35,11 @@ class OrganizerPermit extends Model
     ];
 
     protected $casts = [
-        'permit_issue_date'      => 'date',
-        'permit_expiration_date' => 'date',
-        'ocr_data'               => 'array',
-        'verified_at'            => 'datetime',
-        'rejected_at'            => 'datetime',
-        'expired_at'             => 'datetime',
+        'permit_issue_date' => 'date',
+        'ocr_data'          => 'array',
+        'verified_at'       => 'datetime',
+        'rejected_at'       => 'datetime',
+        'expired_at'        => 'datetime',
     ];
 
     public function user(): BelongsTo
@@ -55,23 +52,8 @@ class OrganizerPermit extends Model
         return $this->belongsTo(Event::class);
     }
 
-    public function isPastExpirationDate(): bool
-    {
-        if (!$this->permit_expiration_date) {
-            return false;
-        }
-
-        $today = Carbon::today(config('app.timezone'));
-
-        return $this->permit_expiration_date->copy()->startOfDay()->lt($today);
-    }
-
     public function effectiveStatus(): string
     {
-        if ($this->status === self::STATUS_VERIFIED && $this->isPastExpirationDate()) {
-            return self::STATUS_EXPIRED;
-        }
-
         return (string) $this->status;
     }
 
@@ -124,9 +106,6 @@ class OrganizerPermit extends Model
 
     public function scopeValidVerified($query)
     {
-        $today = Carbon::today(config('app.timezone'))->toDateString();
-
-        return $query->where('status', self::STATUS_VERIFIED)
-            ->whereDate('permit_expiration_date', '>=', $today);
+        return $query->where('status', self::STATUS_VERIFIED);
     }
 }

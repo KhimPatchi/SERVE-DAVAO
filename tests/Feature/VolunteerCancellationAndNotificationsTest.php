@@ -332,7 +332,6 @@ it('7. creates new_event notifications for all users except organizer and new_po
     $tz     = config('app.timezone');
     $date   = Carbon::now()->addDays(4)->format('Y-m-d');
     $issue  = Carbon::today($tz)->subDays(5);
-    $expiry = Carbon::today($tz)->addMonths(6);
 
     $this->actingAs($organizer)->post(route('events.store'), [
         'title'                  => 'Tree Planting Day',
@@ -346,9 +345,8 @@ it('7. creates new_event notifications for all users except organizer and new_po
         'permit_number'          => 'BP-2026-555',
         'issuing_authority'      => 'Office of the City Mayor - Davao City',
         'permit_issue_date'      => $issue->toDateString(),
-        'permit_expiration_date' => $expiry->toDateString(),
         'permit_document'        => UploadedFile::fake()->image('permit.png'),
-        'ocr_text'               => "Office of the City Mayor - Davao City\nMAYOR'S PERMIT\nPermit No: BP-2026-555\nIssued to: Davao Care Org\nEvent Title: Tree Planting Day\nDate Issued: {$issue->toDateString()}\nValid Until: {$expiry->toDateString()}",
+        'ocr_text'               => "Office of the City Mayor - Davao City\nMAYOR'S PERMIT\nPermit No: BP-2026-555\nIssued to: Davao Care Org\nEvent Title: Tree Planting Day\nDate Issued: {$issue->toDateString()}",
         'qr_payload'             => 'https://davaocity.gov.ph/verify/BP-2026-555',
     ])->assertRedirect();
 

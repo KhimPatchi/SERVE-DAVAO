@@ -139,11 +139,8 @@ class User extends Authenticatable
 
     public function hasValidVerifiedPermit(): bool
     {
-        $today = Carbon::today(config('app.timezone'))->toDateString();
-
         return $this->organizerPermits()
             ->where('status', OrganizerPermit::STATUS_VERIFIED)
-            ->whereDate('permit_expiration_date', '>=', $today)
             ->exists();
     }
 
