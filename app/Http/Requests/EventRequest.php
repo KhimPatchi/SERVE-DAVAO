@@ -15,6 +15,8 @@ class EventRequest extends FormRequest
 
     public function rules()
     {
+        $isUpdate = (bool) $this->route('event');
+
         return [
             'title'               => 'required|string|max:255',
             'description'         => 'required|string',
@@ -27,6 +29,9 @@ class EventRequest extends FormRequest
             'target_radius'       => 'nullable|numeric|min:1|max:100',
             'required_volunteers' => 'required|integer|min:1',
             'event_image'         => 'nullable|image|mimes:jpeg,jpg,png,gif|max:5120',
+            'reason'              => $isUpdate
+                ? ['required', 'string', 'max:500']
+                : ['nullable', 'string', 'max:500'],
         ];
     }
 
@@ -36,6 +41,8 @@ class EventRequest extends FormRequest
             'time.date_format'     => 'Please enter a valid start time.',
             'end_time.date_format' => 'Please enter a valid end time.',
             'end_time.required'    => 'End time is required.',
+            'reason.required'      => 'Please provide a reason for updating this event.',
+            'reason.max'           => 'Update reason cannot exceed 500 characters.',
         ];
     }
 

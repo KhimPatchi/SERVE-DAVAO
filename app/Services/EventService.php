@@ -83,6 +83,149 @@ public function updateEvent(Event $event, array $data): bool
 
     return $updated;
 }
+
+/**
+ * Capture raw and display values of trackable event fields in the app timezone.
+ */
+public function captureUpdateSnapshot(Event $event): array
+{
+    $tz      = config('app.timezone');
+    $date    = $event->date ? $event->date->copy()->setTimezone($tz) : null;
+    $endTime = $event->end_time ? $event->end_time->copy()->setTimezone($tz) : null;
+
+    return [
+        'title'               => (string) $event->title,
+        'description'         => (string) $event->description,
+        'calendar_date'       => $date?->format('Y-m-d'),
+        'date_display'        => $date?->format('M d, Y') ?? 'Not set',
+        'start_time'          => $date?->format('H:i'),
+        'start_time_display'  => $date?->format('g:i A') ?? 'Not set',
+        'end_time'            => $endTime?->format('H:i'),
+        'end_time_display'    => $endTime?->format('g:i A') ?? 'Not set',
+        'location'            => (string) $event->location,
+        'latitude'            => $event->latitude !== null ? round((float) $event->latitude, 7) : null,
+        'longitude'           => $event->longitude !== null ? round((float) $event->longitude, 7) : null,
+        'target_radius'       => $event->target_radius !== null ? round((float) $event->target_radius, 2) : null,
+        'required_volunteers' => (int) $event->required_volunteers,
+        'image'               => $event->image,
+    ];
+}
+
+/**
+ * Compare two event snapshots and return labeled change entries.
+ *
+ * @return array<int, array{field: string, label: string, old: string, new: string}>
+ */
+public function detectUpdateChanges(array $old, array $new, bool $imageUploaded = false): array
+{
+    $changes = [];
+
+    if ($old['title'] !== $new['title']) {
+        $changes[] = [
+            'field' => 'title',
+            'label' => 'Event title',
+            'old'   => $old['title'],
+            'new'   => $new['title'],
+        ];
+    }
+
+    if ($old['description'] !== $new['description']) {
+        $changes[] = [
+            'field' => 'description',
+            'label' => 'Description',
+            'old'   => $old['description'],
+            'new'   => $new['description'],
+        ];
+    }
+
+    if ($old['calendar_date'] !== $new['calendar_date']) {
+        $changes[] = [
+            'field' => 'date',
+            'label' => 'Event date',
+            'old'   => $old['date_display'],
+            'new'   => $new['date_display'],
+        ];
+    }
+
+    if ($old['start_time'] !== $new['start_time']) {
+        $changes[] = [
+            'field' => 'start_time',
+            'label' => 'Start time',
+            'old'   => $old['start_time_display'],
+            'new'   => $new['start_time_display'],
+        ];
+    }
+
+    if ($old['end_time'] !== $new['end_time']) {
+        $changes[] = [
+            'field' => 'end_time',
+            'label' => 'End time',
+            'old'   => $old['end_time_display'],
+            'new'   => $new['end_time_display'],
+        ];
+    }
+
+    if ($old['location'] !== $new['location']) {
+        $changes[] = [
+            'field' => 'location',
+            'label' => 'Location',
+            'old'   => $old['location'],
+            'new'   => $new['location'],
+        ];
+    }
+
+    if ($old['latitude'] !== $new['latitude'] || $old['longitude'] !== $new['longitude']) {
+        $formatCoords = fn (?float $lat, ?float $lng): string => ($lat !== null && $lng !== null)
+            ? "{$lat}, {$lng}"
+            : 'Not set';
+
+        $changes[] = [
+            'field' => 'coordinates',
+            'label' => 'Location coordinates',
+            'old'   => $formatCoords($old['latitude'], $old['longitude']),
+            'new'   => $formatCoords($new['latitude'], $new['longitude']),
+        ];
+    }
+
+    if ($old['target_radius'] !== $new['target_radius']) {
+        $formatRadius = function (?float $radius): string {
+            if ($radius === null) {
+                return 'Not set';
+            }
+
+            $formatted = fmod($radius, 1.0) === 0.0 ? (string) (int) $radius : (string) $radius;
+
+            return $formatted . ' km';
+        };
+
+        $changes[] = [
+            'field' => 'target_radius',
+            'label' => 'Target radius',
+            'old'   => $formatRadius($old['target_radius']),
+            'new'   => $formatRadius($new['target_radius']),
+        ];
+    }
+
+    if ($old['required_volunteers'] !== $new['required_volunteers']) {
+        $changes[] = [
+            'field' => 'required_volunteers',
+            'label' => 'Required volunteers',
+            'old'   => (string) $old['required_volunteers'],
+            'new'   => (string) $new['required_volunteers'],
+        ];
+    }
+
+    if ($imageUploaded) {
+        $changes[] = [
+            'field' => 'image',
+            'label' => 'Event image',
+            'old'   => $old['image'] ? 'Previous image' : 'None',
+            'new'   => 'Updated',
+        ];
+    }
+
+    return $changes;
+}
     public function getUserVolunteerStats(User $user): array
     {
         // Use the User model's existing stats methods

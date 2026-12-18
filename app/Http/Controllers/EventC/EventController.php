@@ -5,11 +5,13 @@ namespace App\Http\Controllers\EventC;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\EventRequest;
 use App\Models\Event;
+use App\Models\EventUpdate;
 use App\Services\EventService;
 use App\Services\ContentBasedFilteringService;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use App\Traits\StoresPreviousUrl;
 
@@ -196,27 +198,42 @@ class EventController extends Controller
         }
 
         try {
-            $oldDate    = $event->date->copy();
-            $oldEndTime = $event->end_time?->copy();
+            $data = $request->validated();
+            $reason = trim((string) $data['reason']);
+            unset($data['reason']);
 
-            $this->eventService->updateEvent($event, $request->validated());
+            $hasNewImage = !empty($data['event_image']);
+            $oldDate     = $event->date?->copy();
+            $oldEndTime  = $event->end_time?->copy();
+            $oldSnapshot = $this->eventService->captureUpdateSnapshot($event);
 
-            $relevant = [
-                'title', 'description', 'date', 'end_time', 'location',
-                'latitude', 'longitude', 'target_radius', 'required_volunteers', 'image',
-            ];
+            DB::transaction(function () use ($event, $data, $reason, $hasNewImage, $oldSnapshot, $oldDate, $oldEndTime) {
+                $this->eventService->updateEvent($event, $data);
+                $event->refresh();
 
-            $changedFields = array_values(array_intersect($relevant, array_keys($event->getChanges())));
+                $newSnapshot = $this->eventService->captureUpdateSnapshot($event);
+                $changes     = $this->eventService->detectUpdateChanges($oldSnapshot, $newSnapshot, $hasNewImage);
 
-            if (!empty($changedFields)) {
+                if (empty($changes)) {
+                    return;
+                }
+
+                $eventUpdate = EventUpdate::create([
+                    'event_id'     => $event->id,
+                    'organizer_id' => Auth::id(),
+                    'reason'       => $reason,
+                    'changes'      => $changes,
+                ]);
+
                 $this->notificationService->notifyEventUpdated(
                     $event,
                     Auth::user(),
                     $oldDate,
                     $oldEndTime,
-                    $changedFields
+                    $changes,
+                    $eventUpdate
                 );
-            }
+            });
 
             return redirect()->route('events.show', $event)
                              ->with('success', 'Event updated successfully!');

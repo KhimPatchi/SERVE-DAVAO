@@ -318,6 +318,37 @@
                                 </div>
                             </div>
                         </div>
+
+                        <hr class="border-gray-100 my-10">
+
+                        <!-- Part 3: Reason for Update -->
+                        <div>
+                            <div class="flex items-center gap-3 mb-6">
+                                <div class="w-10 h-10 rounded-xl bg-amber-50 flex items-center justify-center text-amber-600 text-xl">
+                                    <i class="bi bi-chat-square-text"></i>
+                                </div>
+                                <h2 class="text-xl font-bold text-gray-900">Update Explanation</h2>
+                            </div>
+
+                            <div>
+                                <label for="reason" class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2.5 pl-1">Reason for Update <span class="text-red-500">*</span></label>
+                                <textarea
+                                    id="reason"
+                                    name="reason"
+                                    rows="3"
+                                    required
+                                    maxlength="500"
+                                    class="w-full p-5 text-base font-medium border-gray-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all placeholder:text-gray-300 leading-relaxed resize-none @error ('reason') border-red-500 bg-red-50 @enderror"
+                                    placeholder="Explain why you are updating this event (e.g., venue adjustment, weather forecast, schedule change)...">{{ old('reason') }}</textarea>
+                                <p class="mt-2 text-xs text-gray-500 pl-1">
+                                    <i class="bi bi-info-circle mr-1"></i>
+                                    Registered volunteers will see this reason in their notification. Changing the event date can automatically withdraw volunteers whose selected availability dates no longer match.
+                                </p>
+                                @error ('reason')
+                                    <p class="mt-2 text-sm text-red-500 font-medium flex items-center"><i class="bi bi-exclamation-circle mr-1.5"></i>{{ $message }}</p>
+                                @enderror
+                            </div>
+                        </div>
                     </div>
 
                     <!-- Form Actions -->

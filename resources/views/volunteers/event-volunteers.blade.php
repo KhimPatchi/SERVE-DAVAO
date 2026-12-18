@@ -180,7 +180,15 @@
 
               {{-- Cancellation Reason Block (cancelled rows only) --}}
               @if($vRecord->status === 'cancelled')
-                <div class="mt-4 ml-0 sm:ml-16 p-3.5 rounded-xl bg-red-50/70 border border-red-100 text-sm">
+                <div class="mt-4 ml-0 sm:ml-16 p-3.5 rounded-xl bg-red-50/70 border border-red-100 text-sm space-y-2">
+                  @if($vRecord->isAutoWithdrawn())
+                    <div>
+                      <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+                        <i class="bi bi-calendar-x-fill"></i>
+                        <span>Auto-withdrawn (availability mismatch)</span>
+                      </span>
+                    </div>
+                  @endif
                   <div class="flex items-start gap-2 text-red-800">
                     <i class="bi bi-chat-left-text-fill text-red-500 mt-0.5 flex-shrink-0"></i>
                     <div>

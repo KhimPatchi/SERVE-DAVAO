@@ -201,14 +201,18 @@ it('4. allows rejoining after cancellation by reusing the same row, clearing rea
 it('5. sends event_rescheduled bell and group chat system message only to registered volunteers on schedule change, and nothing on unchanged edit', function () {
     EventFacade::fake([MessageSent::class, UserNotificationCreated::class]);
 
+    $start    = Carbon::now()->addDays(6)->setTime(9, 0, 0);
+    $end      = $start->copy()->setTime(12, 0, 0);
+    $newStart = $start->copy()->addDay()->setTime(10, 0, 0);
+    $newEnd   = $newStart->copy()->setTime(13, 0, 0);
+
     $organizer  = makeVerifiedOrganizer();
-    $registered = User::factory()->create();
+    $registered = User::factory()->create([
+        'available_dates' => [$newStart->copy()->setTimezone(config('app.timezone'))->toDateString()],
+    ]);
     $cancelled  = User::factory()->create();
     $noShow     = User::factory()->create();
     $attended   = User::factory()->create();
-
-    $start = Carbon::now()->addDays(6)->setTime(9, 0, 0);
-    $end   = $start->copy()->setTime(12, 0, 0);
 
     $event = makeFutureEvent($organizer, [
         'date'               => $start,
@@ -231,6 +235,7 @@ it('5. sends event_rescheduled bell and group chat system message only to regist
             'end_time'            => $end->format('H:i'),
             'location'            => $event->location,
             'required_volunteers' => $event->required_volunteers,
+            'reason'              => 'Checking form without changes',
         ])
         ->assertRedirect(route('events.show', $event));
 
@@ -238,9 +243,6 @@ it('5. sends event_rescheduled bell and group chat system message only to regist
     expect(Message::where('is_system_message', true)->count())->toBe(0);
 
     // Reschedule date/time
-    $newStart = $start->copy()->addDay()->setTime(10, 0, 0);
-    $newEnd   = $newStart->copy()->setTime(13, 0, 0);
-
     $this->actingAs($organizer)
         ->put(route('events.update', $event), [
             'title'               => $event->title,
@@ -250,15 +252,26 @@ it('5. sends event_rescheduled bell and group chat system message only to regist
             'end_time'            => $newEnd->format('H:i'),
             'location'            => $event->location,
             'required_volunteers' => $event->required_volunteers,
+            'reason'              => 'Heavy rain forecast',
         ])
         ->assertRedirect(route('events.show', $event));
 
-    expect(UserNotification::where('user_id', $registered->id)->where('type', 'event_rescheduled')->count())->toBe(1);
+    $notif = UserNotification::where('user_id', $registered->id)->where('type', 'event_rescheduled')->first();
+    expect($notif)->not->toBeNull();
+    expect($notif->message)
+        ->toContain($event->title)
+        ->toContain($start->format('M d, Y'))
+        ->toContain($newStart->format('M d, Y'))
+        ->toContain('9:00 AM')
+        ->toContain('10:00 AM')
+        ->toContain('Heavy rain forecast');
     expect(UserNotification::whereIn('user_id', [$organizer->id, $cancelled->id, $noShow->id, $attended->id])->count())->toBe(0);
 
     $sysMsg = Message::where('is_system_message', true)->first();
     expect($sysMsg)->not->toBeNull();
-    expect($sysMsg->message)->toContain('Event schedule changed');
+    expect($sysMsg->message)
+        ->toContain('Event schedule changed')
+        ->toContain('Heavy rain forecast');
     expect($sysMsg->conversation->getUnreadCount($registered))->toBe(1);
     expect($sysMsg->conversation->getUnreadCount($organizer))->toBe(0);
 });
@@ -290,12 +303,17 @@ it('6. sends event_updated bell only with no group chat system message when non-
             'end_time'            => $end->format('H:i'),
             'location'            => $event->location,
             'required_volunteers' => $event->required_volunteers,
+            'reason'              => 'Clarified event name for volunteers',
         ])
         ->assertRedirect(route('events.show', $event));
 
     $notif = UserNotification::where('user_id', $registered->id)->where('type', 'event_updated')->first();
     expect($notif)->not->toBeNull();
-    expect($notif->message)->toContain('title');
+    expect($notif->message)
+        ->toContain('title')
+        ->toContain('Coastal Cleanup Drive')
+        ->toContain('Updated Coastal Cleanup')
+        ->toContain('Clarified event name for volunteers');
     expect(UserNotification::whereIn('user_id', [$organizer->id, $cancelled->id])->count())->toBe(0);
     expect(Message::where('is_system_message', true)->count())->toBe(0);
 });

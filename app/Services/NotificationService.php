@@ -5,12 +5,15 @@ namespace App\Services;
 use App\Events\UserNotificationCreated;
 use App\Models\Conversation;
 use App\Models\Event;
+use App\Models\EventUpdate;
 use App\Models\EventVolunteer;
 use App\Models\Poll;
 use App\Models\User;
 use App\Models\UserNotification;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class NotificationService
 {
@@ -102,61 +105,126 @@ class NotificationService
         User $organizer,
         ?Carbon $oldDate,
         ?Carbon $oldEndTime,
-        array $changedFields
+        array $changes,
+        EventUpdate $eventUpdate
     ): void {
-        $volunteers = $event->registeredVolunteers()->get();
-        if ($volunteers->isEmpty()) {
+        $registrations = EventVolunteer::with('volunteer')
+            ->where('event_id', $event->id)
+            ->where('status', 'registered')
+            ->get();
+
+        if ($registrations->isEmpty()) {
             return;
         }
 
-        $startChanged    = $oldDate && !$event->date->equalTo($oldDate);
-        $endChanged      = ($oldEndTime?->toDateTimeString()) !== ($event->end_time?->toDateTimeString());
-        $scheduleChanged = $startChanged || $endChanged;
+        $tz         = config('app.timezone');
+        $oldStartTz = $oldDate?->copy()->setTimezone($tz);
+        $newStartTz = $event->date->copy()->setTimezone($tz);
+        $oldEndTz   = $oldEndTime?->copy()->setTimezone($tz);
+        $newEndTz   = $event->end_time?->copy()->setTimezone($tz);
 
-        $oldSchedule = $oldDate?->format('M d, Y g:i A');
-        $newSchedule = $event->date->format('M d, Y g:i A');
-        if ($event->end_time) {
-            $newSchedule .= ' - ' . $event->end_time->format('g:i A');
+        $changedFieldNames = array_column($changes, 'field');
+        $dateChanged       = in_array('date', $changedFieldNames, true);
+        $scheduleChanged   = $dateChanged
+            || in_array('start_time', $changedFieldNames, true)
+            || in_array('end_time', $changedFieldNames, true);
+
+        $newDateYmd       = $newStartTz->toDateString();
+        $oldDateDisplay   = $oldStartTz?->format('M d, Y') ?? '';
+        $newDateDisplay   = $newStartTz->format('M d, Y');
+        $startTimeDisplay = $newStartTz->format('g:i A');
+        $reason           = $eventUpdate->reason;
+
+        $eventConversation   = $dateChanged ? $event->conversation()->first() : null;
+        $remainingVolunteers = collect();
+        $processedUserIds    = [];
+
+        foreach ($registrations as $registration) {
+            $volunteer = $registration->volunteer;
+            if (!$volunteer || $volunteer->id === $organizer->id) {
+                continue;
+            }
+
+            if (in_array($volunteer->id, $processedUserIds, true)) {
+                continue;
+            }
+            $processedUserIds[] = $volunteer->id;
+
+            if ($dateChanged && !in_array($newDateYmd, $volunteer->normalizedAvailableDates(), true)) {
+                $this->autoWithdrawVolunteer(
+                    $event,
+                    $registration,
+                    $volunteer,
+                    $eventUpdate,
+                    $eventConversation,
+                    $oldDateDisplay,
+                    $newDateDisplay,
+                    $startTimeDisplay,
+                    $oldStartTz?->toDateString() ?? '',
+                    $newDateYmd,
+                    $reason
+                );
+                continue;
+            }
+
+            $remainingVolunteers->push($volunteer);
         }
 
-        foreach ($volunteers as $volunteer) {
-            if ($scheduleChanged) {
-                $this->create(
-                    $volunteer,
-                    'event_rescheduled',
-                    'Event Schedule Changed',
-                    "\"{$event->title}\" was rescheduled from {$oldSchedule} to {$newSchedule}.",
-                    route('events.show', $event),
-                    [
-                        'event_id' => $event->id,
-                        'old_date' => $oldDate?->toDateTimeString(),
-                        'new_date' => $event->date->toDateTimeString(),
-                    ]
-                );
-            } else {
-                $fields = implode(', ', $changedFields);
-                $this->create(
-                    $volunteer,
-                    'event_updated',
-                    'Event Updated',
-                    "The organizer updated \"{$event->title}\"." . ($fields ? " Changed: {$fields}." : ''),
-                    route('events.show', $event),
-                    ['event_id' => $event->id]
-                );
+        if ($remainingVolunteers->isEmpty()) {
+            return;
+        }
+
+        $changesSummary    = $this->formatChangesSummary($changes);
+        $updateMessage     = "The organizer updated \"{$event->title}\". Changes: {$changesSummary}. Reason: {$reason}";
+        $notificationType  = $scheduleChanged ? 'event_rescheduled' : 'event_updated';
+        $notificationTitle = $scheduleChanged ? 'Event Schedule Changed' : 'Event Updated';
+
+        $notificationData = [
+            'event_id'        => $event->id,
+            'event_update_id' => $eventUpdate->id,
+            'reason'          => $reason,
+            'changes'         => $changes,
+        ];
+
+        if ($scheduleChanged) {
+            $notificationData['old_date']     = $oldStartTz?->toDateTimeString();
+            $notificationData['new_date']     = $newStartTz->toDateTimeString();
+            $notificationData['old_end_time'] = $oldEndTz?->toDateTimeString();
+            $notificationData['new_end_time'] = $newEndTz?->toDateTimeString();
+        }
+
+        foreach ($remainingVolunteers as $volunteer) {
+            if ($this->hasUpdateNotification($volunteer, $eventUpdate->id)) {
+                continue;
             }
+
+            $this->create(
+                $volunteer,
+                $notificationType,
+                $notificationTitle,
+                $updateMessage,
+                route('events.show', $event),
+                $notificationData
+            );
         }
 
         if ($scheduleChanged) {
+            $oldSchedule = $oldStartTz?->format('M d, Y g:i A');
+            $newSchedule = $newStartTz->format('M d, Y g:i A');
+            if ($newEndTz) {
+                $newSchedule .= ' - ' . $newEndTz->format('g:i A');
+            }
+
             $conversation = Conversation::createEventConversation($event);
 
-            foreach ($volunteers as $volunteer) {
+            foreach ($remainingVolunteers as $volunteer) {
                 $conversation->addParticipant($volunteer);
             }
 
             // Ensure newly added participants see the schedule-change system message as unread
             // even when created within the same second.
             $cutoff = now()->subSecond();
-            foreach ($conversation->participants()->whereIn('user_id', $volunteers->pluck('id'))->get() as $participant) {
+            foreach ($conversation->participants()->whereIn('user_id', $remainingVolunteers->pluck('id'))->get() as $participant) {
                 if (!$participant->pivot->last_read_at || Carbon::parse($participant->pivot->last_read_at)->gte($cutoff)) {
                     $conversation->participants()->updateExistingPivot($participant->id, [
                         'last_read_at' => $cutoff,
@@ -166,12 +234,111 @@ class NotificationService
 
             $this->conversationService->createSystemMessage(
                 $conversation,
-                "Event schedule changed: \"{$event->title}\" moved from {$oldSchedule} to {$newSchedule}.",
+                "Event schedule changed: \"{$event->title}\" moved from {$oldSchedule} to {$newSchedule}. Reason: {$reason}",
                 $organizer->id
             );
 
             $conversation->markAsReadBy($organizer);
         }
+    }
+
+    private function autoWithdrawVolunteer(
+        Event $event,
+        EventVolunteer $registration,
+        User $volunteer,
+        EventUpdate $eventUpdate,
+        ?Conversation $eventConversation,
+        string $oldDateDisplay,
+        string $newDateDisplay,
+        string $startTimeDisplay,
+        string $oldDateYmd,
+        string $newDateYmd,
+        string $reason
+    ): void {
+        $cancellationReason = Str::limit(
+            "Automatically withdrawn: the organizer changed the event date to {$newDateDisplay} ({$startTimeDisplay}), which does not match your selected availability dates. Organizer's reason: {$reason}",
+            500,
+            '…'
+        );
+
+        $registration->update([
+            'status'                 => 'cancelled',
+            'cancellation_reason'    => $cancellationReason,
+            'withdrawal_cause'       => EventVolunteer::WITHDRAWAL_AVAILABILITY_MISMATCH,
+            'withdrawn_at'           => now(),
+            'withdrawn_by_update_id' => $eventUpdate->id,
+        ]);
+
+        $affected = Event::where('id', $event->id)
+            ->where('current_volunteers', '>', 0)
+            ->decrement('current_volunteers');
+        if ($affected > 0) {
+            $event->current_volunteers = max(0, (int) $event->current_volunteers - 1);
+        }
+
+        if ($eventConversation && $eventConversation->isParticipant($volunteer)) {
+            $eventConversation->removeParticipant($volunteer);
+        }
+
+        Cache::forget('recommendations_' . $volunteer->id);
+
+        if (!$this->hasUpdateNotification($volunteer, $eventUpdate->id)) {
+            $this->create(
+                $volunteer,
+                'event_auto_withdrawn',
+                'Automatically Withdrawn from Event',
+                "You have been automatically withdrawn from \"{$event->title}\" because the organizer changed the event date to {$newDateDisplay}. The new date does not match your selected availability dates. Organizer's reason: {$reason}",
+                route('events.show', $event),
+                [
+                    'event_id'         => $event->id,
+                    'event_update_id'  => $eventUpdate->id,
+                    'event_name'       => $event->title,
+                    'old_date'         => $oldDateDisplay,
+                    'new_date'         => $newDateDisplay,
+                    'old_date_ymd'     => $oldDateYmd,
+                    'new_date_ymd'     => $newDateYmd,
+                    'reason'           => $reason,
+                    'withdrawal_cause' => EventVolunteer::WITHDRAWAL_AVAILABILITY_MISMATCH,
+                ]
+            );
+        }
+    }
+
+    private function hasUpdateNotification(User $user, int $eventUpdateId): bool
+    {
+        return UserNotification::where('user_id', $user->id)
+            ->whereJsonContains('data->event_update_id', $eventUpdateId)
+            ->exists();
+    }
+
+    private function formatChangesSummary(array $changes): string
+    {
+        $parts = [];
+
+        foreach ($changes as $change) {
+            $field = $change['field'] ?? '';
+            $label = $change['label'] ?? ucfirst($field);
+            $old   = (string) ($change['old'] ?? '');
+            $new   = (string) ($change['new'] ?? '');
+
+            if ($field === 'image') {
+                $parts[] = "{$label}: {$new}";
+                continue;
+            }
+
+            if ($field === 'description') {
+                $old = Str::limit($old, 120, '…');
+                $new = Str::limit($new, 120, '…');
+            }
+
+            if (in_array($field, ['title', 'description', 'location'], true)) {
+                $parts[] = "{$label}: \"{$old}\" → \"{$new}\"";
+            } else {
+                $parts[] = "{$label}: {$old} → {$new}";
+            }
+        }
+
+        return implode('; ', $parts);
     }
 
     public function notifyEventCompleted(Event $event): void

@@ -41,6 +41,11 @@ class Event extends Model
         return $this->hasMany(EventVolunteer::class);
     }
 
+    public function updates()
+    {
+        return $this->hasMany(EventUpdate::class);
+    }
+
     public function audits()
     {
         return $this->morphMany(Audit::class, 'auditable');
