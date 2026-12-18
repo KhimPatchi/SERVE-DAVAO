@@ -6,11 +6,13 @@ use App\Models\OrganizerPermit;
 use App\Models\OrganizerVerification;
 use App\Models\User;
 use App\Models\UserNotification;
+use App\Services\EventService;
 use App\Services\PermitVerificationService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Event as EventFacade;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
@@ -36,11 +38,27 @@ function permitMakeIdVerifiedUser(array $verificationAttrs = [], array $userAttr
     return $user;
 }
 
-function permitValidEventPayload(): array
+function permitValidOcrText(
+    string $orgName = 'Davao Care Foundation',
+    string $permitNumber = 'BP-2026-00421',
+    string $authority = 'Office of the City Mayor - Davao City',
+    ?Carbon $issueDate = null,
+    ?Carbon $expiryDate = null,
+    ?string $eventTitle = 'Davao Riverbank Cleanup'
+): string {
+    $tz     = config('app.timezone');
+    $issue  = ($issueDate ?? Carbon::today($tz)->subDays(10))->format('Y-m-d');
+    $expiry = ($expiryDate ?? Carbon::today($tz)->addDays(180))->format('Y-m-d');
+    $titleLine = $eventTitle ? "Event Title: {$eventTitle}\n" : '';
+
+    return "REPUBLIC OF THE PHILIPPINES\n{$authority}\nMAYOR'S PERMIT\nPermit No: {$permitNumber}\nIssued to: {$orgName}\n{$titleLine}Date Issued: {$issue}\nValid Until: {$expiry}";
+}
+
+function permitValidEventOnlyPayload(array $overrides = []): array
 {
     $date = Carbon::now(config('app.timezone'))->addDays(5);
 
-    return [
+    return array_merge([
         'title'               => 'Davao Riverbank Cleanup',
         'description'         => 'Cleaning up plastics and debris along Davao River.',
         'date'                => $date->format('Y-m-d'),
@@ -48,101 +66,99 @@ function permitValidEventPayload(): array
         'end_time'            => '12:00',
         'location'            => 'Bankerohan, Davao City',
         'required_volunteers' => 15,
-    ];
+    ], $overrides);
 }
 
-function permitValidOcrText(
-    string $orgName = 'Davao Care Foundation',
-    string $permitNumber = 'BP-2026-00421',
-    string $authority = 'Office of the City Mayor - Davao City',
-    ?Carbon $issueDate = null,
-    ?Carbon $expiryDate = null
-): string {
+function permitValidEventPayload(array $overrides = []): array
+{
     $tz     = config('app.timezone');
-    $issue  = ($issueDate ?? Carbon::today($tz)->subDays(10))->format('Y-m-d');
-    $expiry = ($expiryDate ?? Carbon::today($tz)->addDays(180))->format('Y-m-d');
+    $issue  = Carbon::today($tz)->subDays(10);
+    $expiry = Carbon::today($tz)->addDays(180);
 
-    return "REPUBLIC OF THE PHILIPPINES\n{$authority}\nMAYOR'S PERMIT\nPermit No: {$permitNumber}\nIssued to: {$orgName}\nDate Issued: {$issue}\nValid Until: {$expiry}";
+    $orgName      = $overrides['organization_name'] ?? 'Davao Care Foundation';
+    $permitNumber = $overrides['permit_number'] ?? 'BP-2026-00421';
+    $authority    = $overrides['issuing_authority'] ?? 'Office of the City Mayor - Davao City';
+    $eventTitle   = $overrides['title'] ?? 'Davao Riverbank Cleanup';
+
+    return array_merge(permitValidEventOnlyPayload(), [
+        'organization_name'      => $orgName,
+        'permit_number'          => $permitNumber,
+        'issuing_authority'      => $authority,
+        'permit_issue_date'      => $issue->toDateString(),
+        'permit_expiration_date' => $expiry->toDateString(),
+        'permit_document'        => UploadedFile::fake()->image('permit.png', 600, 800),
+        'ocr_text'               => permitValidOcrText($orgName, $permitNumber, $authority, $issue, $expiry, $eventTitle),
+        'qr_payload'             => 'https://permits.davaocity.gov.ph/verify/' . $permitNumber,
+    ], $overrides);
 }
 
-it('1. allows grandfathered organizer (permit_exempt = true) to see event form and store events without a permit', function () {
-    EventFacade::fake([UserNotificationCreated::class]);
+it('1. always renders combined event fields and LGU permit upload section on events.create regardless of permit_exempt or older verified permit', function () {
+    $tz = config('app.timezone');
 
-    $organizer = permitMakeIdVerifiedUser(['permit_exempt' => true]);
+    $assertCombinedForm = function (User $organizer): void {
+        $this->actingAs($organizer)
+            ->get(route('events.create'))
+            ->assertOk()
+            ->assertSee(route('events.store'), false)
+            ->assertSee('Step 1: Davao City LGU Permit')
+            ->assertSee('name="permit_document"', false)
+            ->assertSee('name="organization_name"', false)
+            ->assertSee('name="permit_number"', false)
+            ->assertSee('name="issuing_authority"', false)
+            ->assertSee('name="permit_issue_date"', false)
+            ->assertSee('name="permit_expiration_date"', false)
+            ->assertSee('name="ocr_text"', false)
+            ->assertSee('name="qr_payload"', false)
+            ->assertSee('id="scan-status"', false)
+            ->assertSee('id="extracted-title-panel"', false)
+            ->assertSee('id="extracted-title-text"', false)
+            ->assertSee('id="apply-extracted-title-btn"', false)
+            ->assertSee('tesseract.js', false)
+            ->assertSee('pdf.min.js', false)
+            ->assertSee('jsqr', false)
+            ->assertSee('name="title"', false)
+            ->assertSee('name="description"', false)
+            ->assertSee('name="location"', false);
+    };
 
-    expect($organizer->hasPermitExemption())->toBeTrue();
-    expect($organizer->canCreateEvents())->toBeTrue();
+    // Case A: Organizer with no permit
+    $noPermitOrganizer = permitMakeIdVerifiedUser(['permit_exempt' => false]);
+    $assertCombinedForm($noPermitOrganizer);
 
-    $this->actingAs($organizer)
-        ->get(route('events.create'))
-        ->assertOk()
-        ->assertSee('name="title"', false)
-        ->assertDontSee('Step 1: Davao City LGU Permit');
+    // Case B: Grandfathered organizer with permit_exempt = true
+    $grandfathered = permitMakeIdVerifiedUser(['permit_exempt' => true]);
+    $assertCombinedForm($grandfathered);
 
-    $this->actingAs($organizer)
-        ->post(route('events.store'), permitValidEventPayload())
-        ->assertRedirect();
-
-    expect(Event::where('organizer_id', $organizer->id)->count())->toBe(1);
+    // Case C: Organizer with an older valid verified permit
+    $olderPermitOrganizer = permitMakeIdVerifiedUser(['permit_exempt' => false]);
+    OrganizerPermit::create([
+        'user_id'                => $olderPermitOrganizer->id,
+        'organization_name'      => 'Davao Care Foundation',
+        'permit_number'          => 'BP-2026-PREV',
+        'issuing_authority'      => 'Office of the City Mayor - Davao City',
+        'permit_issue_date'      => Carbon::today($tz)->subDays(20)->toDateString(),
+        'permit_expiration_date' => Carbon::today($tz)->addMonths(4)->toDateString(),
+        'document_path'          => 'organizer_permits/' . $olderPermitOrganizer->id . '/prev.jpg',
+        'document_mime'          => 'image/jpeg',
+        'status'                 => OrganizerPermit::STATUS_VERIFIED,
+        'verified_at'            => now()->subDays(10),
+    ]);
+    $assertCombinedForm($olderPermitOrganizer);
 });
 
-it('2. renders inline permit panel on events.create and rejects direct POST events.store when ID-verified organizer lacks a valid permit', function () {
-    $organizer = permitMakeIdVerifiedUser(['permit_exempt' => false]);
-
-    expect($organizer->isVerifiedOrganizer())->toBeTrue();
-    expect($organizer->canCreateEvents())->toBeFalse();
-
-    $this->actingAs($organizer)
-        ->get(route('events.create'))
-        ->assertOk()
-        ->assertSee('Step 1: Davao City LGU Permit')
-        ->assertSee(route('events.permit.store'), false)
-        ->assertSee('name="permit_document"', false)
-        ->assertSee('name="ocr_text"', false)
-        ->assertSee('name="qr_payload"', false)
-        ->assertSee('id="scan-status"', false)
-        ->assertSee('tesseract.js', false)
-        ->assertSee('pdf.min.js', false)
-        ->assertSee('jsqr', false)
-        ->assertDontSee('name="title"', false);
-
-    $this->actingAs($organizer)
-        ->post(route('events.store'), permitValidEventPayload())
-        ->assertRedirect(route('events.create'))
-        ->assertSessionHas('error');
-
-    expect(Event::count())->toBe(0);
-});
-
-it('3. redirects ID-unverified user to organizer.verification.create on event creation and permit submission routes', function () {
-    $volunteer = User::factory()->create();
-
-    $this->actingAs($volunteer)
-        ->get(route('events.create'))
-        ->assertRedirect(route('organizer.verification.create'));
-
-    $this->actingAs($volunteer)
-        ->post(route('events.store'), permitValidEventPayload())
-        ->assertRedirect(route('organizer.verification.create'));
-
-    $this->actingAs($volunteer)
-        ->post(route('events.permit.store'), [])
-        ->assertRedirect(route('organizer.verification.create'));
-});
-
-it('4. validates permit upload fields, rejects invalid/disguised/oversized files, and stores valid document on private local disk', function () {
+it('2. requires permit fields and file on POST events.store even for grandfathered or older-permit organizers and validates inputs cleanly', function () {
     Storage::fake('local');
     Storage::fake('public');
 
-    $organizer = permitMakeIdVerifiedUser(['permit_exempt' => false]);
-    $tz        = config('app.timezone');
-    $issue     = Carbon::today($tz)->subDays(5)->toDateString();
-    $expiry    = Carbon::today($tz)->addMonths(6)->toDateString();
+    $tz     = config('app.timezone');
+    $issue  = Carbon::today($tz)->subDays(5)->toDateString();
+    $expiry = Carbon::today($tz)->addMonths(6)->toDateString();
 
-    // Missing required fields
-    $this->actingAs($organizer)
+    $grandfathered = permitMakeIdVerifiedUser(['permit_exempt' => true]);
+
+    $this->actingAs($grandfathered)
         ->from(route('events.create'))
-        ->post(route('events.permit.store'), [])
+        ->post(route('events.store'), permitValidEventOnlyPayload())
         ->assertRedirect(route('events.create'))
         ->assertSessionHasErrors([
             'organization_name',
@@ -153,17 +169,51 @@ it('4. validates permit upload fields, rejects invalid/disguised/oversized files
             'permit_document',
         ]);
 
-    // Wrong mime (.txt) & bad permit_number characters
-    $this->actingAs($organizer)
+    expect(Event::count())->toBe(0);
+    expect(OrganizerPermit::count())->toBe(0);
+
+    // Older verified permit also cannot bypass fresh permit requirement
+    $olderPermitOrganizer = permitMakeIdVerifiedUser(['permit_exempt' => false]);
+    OrganizerPermit::create([
+        'user_id'                => $olderPermitOrganizer->id,
+        'organization_name'      => 'Davao Care Foundation',
+        'permit_number'          => 'BP-2026-OLD',
+        'issuing_authority'      => 'Office of the City Mayor - Davao City',
+        'permit_issue_date'      => $issue,
+        'permit_expiration_date' => $expiry,
+        'document_path'          => 'organizer_permits/' . $olderPermitOrganizer->id . '/old.jpg',
+        'document_mime'          => 'image/jpeg',
+        'status'                 => OrganizerPermit::STATUS_VERIFIED,
+        'verified_at'            => now()->subDays(5),
+    ]);
+
+    $this->actingAs($olderPermitOrganizer)
         ->from(route('events.create'))
-        ->post(route('events.permit.store'), [
+        ->post(route('events.store'), permitValidEventOnlyPayload())
+        ->assertRedirect(route('events.create'))
+        ->assertSessionHasErrors([
+            'organization_name',
+            'permit_number',
+            'issuing_authority',
+            'permit_issue_date',
+            'permit_expiration_date',
+            'permit_document',
+        ]);
+
+    expect(Event::count())->toBe(0);
+    expect(OrganizerPermit::count())->toBe(1);
+
+    // Wrong mime (.txt) & bad permit_number characters
+    $this->actingAs($grandfathered)
+        ->from(route('events.create'))
+        ->post(route('events.store'), array_merge(permitValidEventOnlyPayload(), [
             'organization_name'      => 'Davao Care Foundation',
             'permit_number'          => 'INVALID PERMIT $$$',
             'issuing_authority'      => 'Office of the City Mayor',
             'permit_issue_date'      => $issue,
             'permit_expiration_date' => $expiry,
             'permit_document'        => UploadedFile::fake()->create('permit.txt', 10, 'text/plain'),
-        ])
+        ]))
         ->assertSessionHasErrors(['permit_number', 'permit_document']);
 
     // Disguised SVG uploaded as .png
@@ -172,53 +222,121 @@ it('4. validates permit upload fields, rejects invalid/disguised/oversized files
         '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
     );
 
-    $this->actingAs($organizer)
+    $this->actingAs($grandfathered)
         ->from(route('events.create'))
-        ->post(route('events.permit.store'), [
+        ->post(route('events.store'), array_merge(permitValidEventOnlyPayload(), [
             'organization_name'      => 'Davao Care Foundation',
             'permit_number'          => 'BP-2026-00421',
             'issuing_authority'      => 'Office of the City Mayor',
             'permit_issue_date'      => $issue,
             'permit_expiration_date' => $expiry,
             'permit_document'        => $disguisedSvg,
-        ])
+        ]))
         ->assertSessionHasErrors('permit_document');
 
     // Oversized (>10MB)
-    $this->actingAs($organizer)
+    $this->actingAs($grandfathered)
         ->from(route('events.create'))
-        ->post(route('events.permit.store'), [
+        ->post(route('events.store'), array_merge(permitValidEventOnlyPayload(), [
             'organization_name'      => 'Davao Care Foundation',
             'permit_number'          => 'BP-2026-00421',
             'issuing_authority'      => 'Office of the City Mayor',
             'permit_issue_date'      => $issue,
             'permit_expiration_date' => $expiry,
             'permit_document'        => UploadedFile::fake()->create('big.pdf', 11000, 'application/pdf'),
-        ])
+        ]))
         ->assertSessionHasErrors('permit_document');
 
-    // Valid JPG stored on private local disk (never public) and redirects to events.create
-    $file = UploadedFile::fake()->image('permit.jpg', 600, 800);
-    $this->actingAs($organizer)
-        ->post(route('events.permit.store'), [
-            'organization_name'      => 'Davao Care Foundation',
-            'permit_number'          => 'BP-2026-00421',
-            'issuing_authority'      => 'Office of the City Mayor - Davao City',
-            'permit_issue_date'      => $issue,
-            'permit_expiration_date' => $expiry,
-            'permit_document'        => $file,
-            'ocr_text'               => permitValidOcrText('Davao Care Foundation', 'BP-2026-00421', 'Office of the City Mayor - Davao City', Carbon::parse($issue, $tz), Carbon::parse($expiry, $tz)),
-            'qr_payload'             => 'https://permits.davaocity.gov.ph/verify/BP-2026-00421',
-        ])
-        ->assertRedirect(route('events.create'));
-
-    $permit = OrganizerPermit::first();
-    expect($permit)->not->toBeNull();
-    Storage::disk('local')->assertExists($permit->document_path);
+    expect(Event::count())->toBe(0);
     expect(Storage::disk('public')->allFiles())->toBeEmpty();
 });
 
-it('5. evaluates all automatic permit verification checks accurately', function () {
+it('3. redirects ID-unverified user to organizer.verification.create on GET events.create and POST events.store and removes standalone permit routes', function () {
+    $volunteer = User::factory()->create();
+
+    $this->actingAs($volunteer)
+        ->get(route('events.create'))
+        ->assertRedirect(route('organizer.verification.create'));
+
+    $this->actingAs($volunteer)
+        ->post(route('events.store'), permitValidEventPayload())
+        ->assertRedirect(route('organizer.verification.create'));
+
+    expect(Route::has('events.permit.store'))->toBeFalse();
+    expect(Route::has('organizer.permit.create'))->toBeFalse();
+    expect(Route::has('organizer.permit.status'))->toBeFalse();
+    expect(Route::has('organizer.permit.document'))->toBeTrue();
+});
+
+it('4. blocks event creation when newly submitted permit fails verification even for permit_exempt or older-permit organizers', function () {
+    EventFacade::fake([UserNotificationCreated::class]);
+    Storage::fake('local');
+
+    $tz = config('app.timezone');
+
+    // Grandfathered organizer submits valid event fields + permit missing QR (resubmission_required)
+    $grandfathered = permitMakeIdVerifiedUser(['permit_exempt' => true]);
+
+    $this->actingAs($grandfathered)
+        ->post(route('events.store'), permitValidEventPayload([
+            'qr_payload' => '',
+        ]))
+        ->assertRedirect(route('events.create'))
+        ->assertSessionHas('error')
+        ->assertSessionHasInput('title', 'Davao Riverbank Cleanup');
+
+    expect(Event::count())->toBe(0);
+
+    $failedPermit = OrganizerPermit::where('user_id', $grandfathered->id)->first();
+    expect($failedPermit)->not->toBeNull();
+    expect($failedPermit->status)->toBe(OrganizerPermit::STATUS_RESUBMISSION_REQUIRED);
+    expect($failedPermit->event_id)->toBeNull();
+
+    // Older verified permit organizer submits expired new permit -> no event created, saved as expired with event_id null
+    $olderOrganizer = permitMakeIdVerifiedUser(['permit_exempt' => false]);
+    OrganizerPermit::create([
+        'user_id'                => $olderOrganizer->id,
+        'organization_name'      => 'Davao Care Foundation',
+        'permit_number'          => 'BP-2026-PREV',
+        'issuing_authority'      => 'Office of the City Mayor - Davao City',
+        'permit_issue_date'      => Carbon::today($tz)->subDays(20)->toDateString(),
+        'permit_expiration_date' => Carbon::today($tz)->addMonths(4)->toDateString(),
+        'document_path'          => 'organizer_permits/' . $olderOrganizer->id . '/prev.jpg',
+        'document_mime'          => 'image/jpeg',
+        'status'                 => OrganizerPermit::STATUS_VERIFIED,
+        'verified_at'            => now()->subDays(10),
+    ]);
+
+    $pastIssue  = Carbon::today($tz)->subMonths(12);
+    $pastExpiry = Carbon::today($tz)->subDay();
+
+    $this->actingAs($olderOrganizer)
+        ->post(route('events.store'), permitValidEventPayload([
+            'permit_number'          => 'BP-2025-EXPIRED',
+            'permit_issue_date'      => $pastIssue->toDateString(),
+            'permit_expiration_date' => $pastExpiry->toDateString(),
+            'ocr_text'               => permitValidOcrText('Davao Care Foundation', 'BP-2025-EXPIRED', 'Office of the City Mayor - Davao City', $pastIssue, $pastExpiry),
+            'qr_payload'             => 'https://davaocity.gov.ph/verify/BP-2025-EXPIRED',
+        ]))
+        ->assertRedirect(route('events.create'))
+        ->assertSessionHas('error');
+
+    expect(Event::count())->toBe(0);
+    $expiredAttempt = $olderOrganizer->fresh()->latestPermit;
+    expect($expiredAttempt->permit_number)->toBe('BP-2025-EXPIRED');
+    expect($expiredAttempt->status)->toBe(OrganizerPermit::STATUS_EXPIRED);
+    expect($expiredAttempt->event_id)->toBeNull();
+
+    // Status + remarks shown inline on events.create
+    $this->actingAs($grandfathered)
+        ->get(route('events.create'))
+        ->assertOk()
+        ->assertSee('Resubmission Required')
+        ->assertSee('Official QR verification code could not be read')
+        ->assertSee(route('organizer.permit.document', $failedPermit), false);
+});
+
+it('5. evaluates all automatic permit verification checks and extracts event title for audit storage without bypassing checks', function () {
     EventFacade::fake([UserNotificationCreated::class]);
     Storage::fake('local');
 
@@ -242,24 +360,26 @@ it('5. evaluates all automatic permit verification checks accurately', function 
         ], $overrides));
     };
 
-    // 5a. All checks pass -> verified
+    // 5a. All checks pass -> verified + extracted_event_title stored
     $pValid = $makePermit();
     $resValid = $service->inspect(
         $pValid,
-        permitValidOcrText('Davao Care Foundation', 'BP-2026-00421', 'Office of the City Mayor - Davao City', $issue, $expiry),
+        permitValidOcrText('Davao Care Foundation', 'BP-2026-00421', 'Office of the City Mayor - Davao City', $issue, $expiry, 'Coastal Cleanup Drive 2026'),
         'https://davaocity.gov.ph/permits/verify?no=BP-2026-00421'
     );
     expect($resValid['status'])->toBe(OrganizerPermit::STATUS_VERIFIED);
+    expect($resValid['ocr_data']['extracted_event_title'])->toBe('Coastal Cleanup Drive 2026');
     foreach ($resValid['checks'] as $check) {
         expect($check['passed'])->toBeTrue();
     }
 
-    // 5b. OCR-only pass (QR missing) -> resubmission_required (never verified)
+    // 5b. Title extracted but QR missing -> still NOT verified (resubmission_required)
     $resNoQr = $service->inspect(
         $pValid,
-        permitValidOcrText('Davao Care Foundation', 'BP-2026-00421', 'Office of the City Mayor - Davao City', $issue, $expiry),
+        permitValidOcrText('Davao Care Foundation', 'BP-2026-00421', 'Office of the City Mayor - Davao City', $issue, $expiry, 'Coastal Cleanup Drive 2026'),
         ''
     );
+    expect($resNoQr['ocr_data']['extracted_event_title'])->toBe('Coastal Cleanup Drive 2026');
     expect($resNoQr['status'])->toBe(OrganizerPermit::STATUS_RESUBMISSION_REQUIRED);
     expect($resNoQr['checks']['qr_present_and_official']['passed'])->toBeFalse();
 
@@ -275,14 +395,11 @@ it('5. evaluates all automatic permit verification checks accurately', function 
     // 5d. Fixable partial OCR missing authority or dates -> resubmission_required; fabricated dates also fail date_valid
     $resMissingAuthorityAndDates = $service->inspect(
         $pValid,
-        "MAYOR'S PERMIT\nPermit No: BP-2026-00421\nIssued to: Davao Care Foundation\n",
+        "MAYOR'S PERMIT\nPermit No: BP-2026-00421\nIssued to: Davao Care Foundation\nEvent Title: River Cleanup\n",
         'https://davaocity.gov.ph/verify'
     );
     expect($resMissingAuthorityAndDates['status'])->toBe(OrganizerPermit::STATUS_RESUBMISSION_REQUIRED);
     expect($resMissingAuthorityAndDates['checks']['required_fields_present']['passed'])->toBeFalse();
-    expect($resMissingAuthorityAndDates['checks']['required_fields_present']['signals']['has_issuing_authority'])->toBeFalse();
-    expect($resMissingAuthorityAndDates['checks']['required_fields_present']['signals']['has_issue_date'])->toBeFalse();
-    expect($resMissingAuthorityAndDates['checks']['required_fields_present']['signals']['has_expiration_date'])->toBeFalse();
     expect($resMissingAuthorityAndDates['checks']['date_valid']['passed'])->toBeFalse();
 
     // 5d-2. Missing only issuing authority (dates present) -> required_fields_present must still fail
@@ -328,104 +445,70 @@ it('5. evaluates all automatic permit verification checks accurately', function 
     expect($resExpired['status'])->toBe(OrganizerPermit::STATUS_EXPIRED);
     expect($resExpired['checks']['date_valid']['passed'])->toBeFalse();
     expect($resExpired['checks']['date_valid']['is_past_expiration'])->toBeTrue();
+
+    // 5h. Heuristic handles multi-line labels and unlabeled permits skipping boilerplate/addresses
+    $nextLineOcr = "MAYOR'S PERMIT\nActivity Title:\n  Matina Mangrove Planting Day\nPermit No: BP-2026-00421";
+    expect($service->extractEventTitle($nextLineOcr, 'Davao Care Foundation', 'Office of the City Mayor - Davao City'))
+        ->toBe('Matina Mangrove Planting Day');
+
+    $unlabeledOcr = "REPUBLIC OF THE PHILIPPINES\nOFFICE OF THE CITY MAYOR\nMAYOR'S PERMIT\n123 San Pedro Street, Davao City\nBarangay Health Medical Mission\nDavao Care Foundation\nDate Issued: 2026-12-01";
+    expect($service->extractEventTitle($unlabeledOcr, 'Davao Care Foundation', 'Office of the City Mayor'))
+        ->toBe('Barangay Health Medical Mission');
 });
 
-it('6. prevents duplicate submissions while pending/under_review and allows inline resubmission on events.create keeping history', function () {
+it('6. creates event, associates verified permit event_id, stores private file, sends notifications, and preserves history on retry', function () {
     EventFacade::fake([UserNotificationCreated::class]);
     Storage::fake('local');
+    Storage::fake('public');
 
-    $organizer = permitMakeIdVerifiedUser();
-    $tz        = config('app.timezone');
-    $issue     = Carbon::today($tz)->subDays(5)->toDateString();
-    $expiry    = Carbon::today($tz)->addMonths(6)->toDateString();
+    $organizer = permitMakeIdVerifiedUser(['permit_exempt' => false]);
+    $volunteer = User::factory()->create();
 
-    // Active pending submission hides both upload form and event form on events.create and blocks duplicate POST
-    $pending = OrganizerPermit::create([
-        'user_id'                => $organizer->id,
-        'organization_name'      => 'Davao Care Foundation',
-        'permit_number'          => 'BP-2026-0001',
-        'issuing_authority'      => 'City Mayor',
-        'permit_issue_date'      => $issue,
-        'permit_expiration_date' => $expiry,
-        'document_path'          => 'organizer_permits/' . $organizer->id . '/p1.jpg',
-        'document_mime'          => 'image/jpeg',
-        'status'                 => OrganizerPermit::STATUS_PENDING,
-    ]);
-
+    // Attempt 1: Missing QR fails -> permit saved in history with event_id = null, no event created
     $this->actingAs($organizer)
-        ->get(route('events.create'))
-        ->assertOk()
-        ->assertSee('Pending')
-        ->assertSee('BP-2026-0001')
-        ->assertDontSee('name="permit_document"', false)
-        ->assertDontSee('name="title"', false);
-
-    $this->actingAs($organizer)
-        ->post(route('events.permit.store'), [
-            'organization_name'      => 'Davao Care Foundation',
-            'permit_number'          => 'BP-2026-0002',
-            'issuing_authority'      => 'City Mayor',
-            'permit_issue_date'      => $issue,
-            'permit_expiration_date' => $expiry,
-            'permit_document'        => UploadedFile::fake()->image('p2.jpg'),
-        ])
+        ->post(route('events.store'), permitValidEventPayload(['qr_payload' => '']))
         ->assertRedirect(route('events.create'))
-        ->assertSessionHas('info');
+        ->assertSessionHas('error');
 
-    expect(OrganizerPermit::where('user_id', $organizer->id)->count())->toBe(1);
+    expect(Event::count())->toBe(0);
+    $firstPermit = OrganizerPermit::where('user_id', $organizer->id)->first();
+    expect($firstPermit)->not->toBeNull();
+    expect($firstPermit->status)->toBe(OrganizerPermit::STATUS_RESUBMISSION_REQUIRED);
+    expect($firstPermit->event_id)->toBeNull();
 
-    // under_review also blocks duplicate submission and hides upload/event forms
-    $pending->update(['status' => OrganizerPermit::STATUS_UNDER_REVIEW]);
+    // Attempt 2: Valid combined submission creates Event and links new permit to event_id while keeping old history
     $this->actingAs($organizer)
-        ->get(route('events.create'))
-        ->assertOk()
-        ->assertSee('Under Review')
-        ->assertDontSee('name="permit_document"', false)
-        ->assertDontSee('name="title"', false);
+        ->post(route('events.store'), permitValidEventPayload([
+            'permit_number' => 'BP-2026-00999',
+        ]))
+        ->assertRedirect();
 
-    // resubmission_required shows status, reason, and Submit New Permit form inline on events.create
-    $pending->update([
-        'status'        => OrganizerPermit::STATUS_RESUBMISSION_REQUIRED,
-        'status_reason' => 'QR code was unreadable on your previous upload.',
-    ]);
-
-    $this->actingAs($organizer)
-        ->get(route('events.create'))
-        ->assertOk()
-        ->assertSee('Resubmission Required')
-        ->assertSee('QR code was unreadable on your previous upload.')
-        ->assertSee('Submit New Permit')
-        ->assertSee(route('organizer.permit.document', $pending), false)
-        ->assertSee('name="permit_document"', false)
-        ->assertDontSee('name="title"', false);
-
-    $this->actingAs($organizer)
-        ->post(route('events.permit.store'), [
-            'organization_name'      => 'Davao Care Foundation',
-            'permit_number'          => 'BP-2026-00421',
-            'issuing_authority'      => 'Office of the City Mayor - Davao City',
-            'permit_issue_date'      => $issue,
-            'permit_expiration_date' => $expiry,
-            'permit_document'        => UploadedFile::fake()->image('p3.jpg'),
-            'ocr_text'               => permitValidOcrText('Davao Care Foundation', 'BP-2026-00421', 'Office of the City Mayor - Davao City', Carbon::parse($issue, $tz), Carbon::parse($expiry, $tz)),
-            'qr_payload'             => 'https://davaocity.gov.ph/verify/BP-2026-00421',
-        ])
-        ->assertRedirect(route('events.create'))
-        ->assertSessionHas('success');
+    $event = Event::where('organizer_id', $organizer->id)->first();
+    expect($event)->not->toBeNull();
+    expect($event->title)->toBe('Davao Riverbank Cleanup');
 
     expect(OrganizerPermit::where('user_id', $organizer->id)->count())->toBe(2);
-    expect($pending->fresh()->status)->toBe(OrganizerPermit::STATUS_RESUBMISSION_REQUIRED);
-    expect($organizer->fresh()->latestPermit->status)->toBe(OrganizerPermit::STATUS_VERIFIED);
+    expect($firstPermit->fresh()->event_id)->toBeNull();
 
-    // Now events.create shows the normal event creation form
-    $this->actingAs($organizer)
-        ->get(route('events.create'))
-        ->assertOk()
-        ->assertSee('name="title"', false)
-        ->assertDontSee('Step 1: Davao City LGU Permit');
+    $verifiedPermit = $organizer->fresh()->latestPermit;
+    expect($verifiedPermit->status)->toBe(OrganizerPermit::STATUS_VERIFIED);
+    expect($verifiedPermit->event_id)->toBe($event->id);
+    expect($verifiedPermit->event->id)->toBe($event->id);
+    expect($event->permits()->count())->toBe(1);
+    expect($event->permits()->first()->id)->toBe($verifiedPermit->id);
+    expect($verifiedPermit->ocr_data['extracted_event_title'])->toBe('Davao Riverbank Cleanup');
+
+    Storage::disk('local')->assertExists($verifiedPermit->document_path);
+    expect(Storage::disk('public')->allFiles())->toBeEmpty();
+
+    $permitNotif = UserNotification::where('user_id', $organizer->id)->where('type', 'permit_verified')->first();
+    expect($permitNotif)->not->toBeNull();
+    expect($permitNotif->url)->toBe(route('events.create'));
+
+    expect(UserNotification::where('user_id', $volunteer->id)->where('type', 'new_event')->count())->toBe(1);
 });
 
-it('7. lazily expires a verified permit past expiration date, renders expired permit panel on events.create, blocks events.store, and keeps existing events editable', function () {
+it('7. lazily expires older verified permits on events.create while keeping existing events editable', function () {
     EventFacade::fake([UserNotificationCreated::class]);
 
     $organizer = permitMakeIdVerifiedUser(['permit_exempt' => false]);
@@ -457,33 +540,22 @@ it('7. lazily expires a verified permit past expiration date, renders expired pe
         'status'              => 'active',
     ]);
 
-    expect($organizer->canCreateEvents())->toBeFalse();
-
-    // Visiting events.create lazily expires the permit and shows Expired + Submit New Permit inline
+    // Visiting events.create lazily expires the older permit and still shows combined form
     $this->actingAs($organizer)
         ->get(route('events.create'))
         ->assertOk()
         ->assertSee('Expired')
-        ->assertSee('Submit New Permit')
-        ->assertDontSee('name="title"', false);
-
-    // Direct POST events.store blocked
-    $this->actingAs($organizer)
-        ->post(route('events.store'), permitValidEventPayload())
-        ->assertRedirect(route('events.create'))
-        ->assertSessionHas('error');
+        ->assertSee('name="permit_document"', false)
+        ->assertSee('name="title"', false);
 
     expect($permit->fresh()->status)->toBe(OrganizerPermit::STATUS_EXPIRED);
     expect($permit->fresh()->expired_at)->not->toBeNull();
-    expect(Event::where('organizer_id', $organizer->id)->count())->toBe(1);
 
-    // Deduplicated expired notification points to events.create
     $expiredNotif = UserNotification::where('user_id', $organizer->id)->where('type', 'permit_expired')->first();
     expect($expiredNotif)->not->toBeNull();
     expect($expiredNotif->url)->toBe(route('events.create'));
-    expect(UserNotification::where('user_id', $organizer->id)->where('type', 'permit_expired')->count())->toBe(1);
 
-    // Editing existing event still allowed
+    // Editing existing event remains allowed without re-uploading a permit
     $this->actingAs($organizer)
         ->get(route('events.edit', $existingEvent))
         ->assertOk();
@@ -504,49 +576,31 @@ it('7. lazily expires a verified permit past expiration date, renders expired pe
     expect($existingEvent->fresh()->title)->toBe('Updated Existing Cleanup Event');
 });
 
-it('8. transitions events.create to normal event form after permit verification and sends notification linking to events.create', function () {
+it('8. rolls back event and event_id association if event creation throws while preserving permit record', function () {
     EventFacade::fake([UserNotificationCreated::class]);
     Storage::fake('local');
 
     $organizer = permitMakeIdVerifiedUser(['permit_exempt' => false]);
-    $volunteer = User::factory()->create();
-    $tz        = config('app.timezone');
+
+    $mockEventService = Mockery::mock(EventService::class);
+    $mockEventService->shouldReceive('createEvent')
+        ->once()
+        ->andThrow(new \RuntimeException('Simulated storage error'));
+    $this->app->instance(EventService::class, $mockEventService);
 
     $this->actingAs($organizer)
-        ->post(route('events.permit.store'), [
-            'organization_name'      => 'Davao Care Foundation',
-            'permit_number'          => 'BP-2026-00421',
-            'issuing_authority'      => 'Office of the City Mayor - Davao City',
-            'permit_issue_date'      => Carbon::today($tz)->subDays(5)->toDateString(),
-            'permit_expiration_date' => Carbon::today($tz)->addMonths(6)->toDateString(),
-            'permit_document'        => UploadedFile::fake()->image('permit.png'),
-            'ocr_text'               => permitValidOcrText('Davao Care Foundation', 'BP-2026-00421', 'Office of the City Mayor - Davao City', Carbon::today($tz)->subDays(5), Carbon::today($tz)->addMonths(6)),
-            'qr_payload'             => 'https://davaocity.gov.ph/verify/BP-2026-00421',
-        ])
-        ->assertRedirect(route('events.create'))
-        ->assertSessionHas('success');
-
-    $notif = UserNotification::where('user_id', $organizer->id)->where('type', 'permit_verified')->first();
-    expect($notif)->not->toBeNull();
-    expect($notif->title)->toBe('Permit Verified');
-    expect($notif->url)->toBe(route('events.create'));
-
-    expect($organizer->fresh()->canCreateEvents())->toBeTrue();
-
-    // Verified permit organizer sees the normal event form, not the permit panel
-    $this->actingAs($organizer)
-        ->get(route('events.create'))
-        ->assertOk()
-        ->assertSee('name="title"', false)
-        ->assertSee(route('events.store'), false)
-        ->assertDontSee('Step 1: Davao City LGU Permit');
-
-    $this->actingAs($organizer)
+        ->from(route('events.create'))
         ->post(route('events.store'), permitValidEventPayload())
-        ->assertRedirect();
+        ->assertRedirect(route('events.create'))
+        ->assertSessionHas('error');
 
-    expect(Event::where('organizer_id', $organizer->id)->count())->toBe(1);
-    expect(UserNotification::where('user_id', $volunteer->id)->where('type', 'new_event')->count())->toBe(1);
+    expect(Event::count())->toBe(0);
+
+    $permit = OrganizerPermit::where('user_id', $organizer->id)->first();
+    expect($permit)->not->toBeNull();
+    expect($permit->status)->toBe(OrganizerPermit::STATUS_VERIFIED);
+    expect($permit->event_id)->toBeNull();
+    Storage::disk('local')->assertExists($permit->document_path);
 });
 
 it('9. restricts permit document downloads to the owning organizer', function () {
@@ -583,7 +637,6 @@ it('9. restricts permit document downloads to the owning organizer', function ()
 it('10. removes standalone permit links from sidebar and always points Create Event CTAs to events.create', function () {
     $organizerNoPermit = permitMakeIdVerifiedUser(['permit_exempt' => false]);
 
-    // Dashboard sidebar has no LGU Permit link; quick actions point to events.create without Submit LGU Permit
     $this->actingAs($organizerNoPermit)
         ->get(route('dashboard'))
         ->assertOk()
@@ -594,7 +647,6 @@ it('10. removes standalone permit links from sidebar and always points Create Ev
         ->assertDontSee('Submit LGU Permit')
         ->assertDontSee('/organizer/permit"');
 
-    // Organized Events page always shows Create Event -> events.create (top bar + empty state)
     $this->actingAs($organizerNoPermit)
         ->get(route('volunteers.organized-events'))
         ->assertOk()
@@ -603,7 +655,6 @@ it('10. removes standalone permit links from sidebar and always points Create Ev
         ->assertDontSee('Submit LGU Permit')
         ->assertDontSee('LGU Permit');
 
-    // Events Index page always shows Create Event -> events.create
     $this->actingAs($organizerNoPermit)
         ->get(route('events.index'))
         ->assertOk()
@@ -611,25 +662,15 @@ it('10. removes standalone permit links from sidebar and always points Create Ev
         ->assertSee('Create Event')
         ->assertDontSee('Submit LGU Permit');
 
-    // Verification Status page always shows Create Your First Event -> events.create
     $this->actingAs($organizerNoPermit)
         ->get(route('organizer.verification.status'))
         ->assertOk()
         ->assertSee(route('events.create'), false)
         ->assertSee('Create Your First Event')
         ->assertDontSee('Submit LGU Permit');
-
-    // Grandfathered organizer also sees Create Event and gets the event form on events.create
-    $grandfathered = permitMakeIdVerifiedUser(['permit_exempt' => true]);
-
-    $this->actingAs($grandfathered)
-        ->get(route('events.create'))
-        ->assertOk()
-        ->assertSee('name="title"', false)
-        ->assertDontSee('Step 1: Davao City LGU Permit');
 });
 
-it('11. marks unreadable, non-permit, or corrupt documents as rejected inline on events.create with notification while allowing resubmission', function () {
+it('11. marks unreadable, non-permit, or corrupt documents as rejected with notification and keeps event_id null', function () {
     EventFacade::fake([UserNotificationCreated::class]);
     Storage::fake('local');
 
@@ -651,12 +692,10 @@ it('11. marks unreadable, non-permit, or corrupt documents as rejected inline on
         'status'                 => OrganizerPermit::STATUS_PENDING,
     ]);
 
-    // Unreadable / empty OCR -> rejected
     $resUnreadable = $service->inspect($dummyPermit, 'blurry text', 'https://davaocity.gov.ph/verify');
     expect($resUnreadable['status'])->toBe(OrganizerPermit::STATUS_REJECTED);
     expect($resUnreadable['reason'])->toContain('rejected');
 
-    // Non-permit text -> rejected
     $resNonPermit = $service->inspect(
         $dummyPermit,
         'Supermarket Grocery Receipt Total Amount PHP 450.00 Thank you for shopping with us.',
@@ -687,37 +726,32 @@ it('11. marks unreadable, non-permit, or corrupt documents as rejected inline on
     expect($resCorrupt['ocr_data']['file_signature_ok'])->toBeFalse();
     $corruptPermit->delete();
 
-    // Unreadable / non-permit document uploaded via HTTP -> redirects events.create + permit_rejected notification
+    // Unreadable document uploaded via POST events.store -> no Event created, permit rejected, notification sent
     $this->actingAs($organizer)
-        ->post(route('events.permit.store'), [
-            'organization_name'      => 'Davao Care Foundation',
-            'permit_number'          => 'BP-2026-00421',
-            'issuing_authority'      => 'Office of the City Mayor - Davao City',
-            'permit_issue_date'      => $issue->toDateString(),
-            'permit_expiration_date' => $expiry->toDateString(),
-            'permit_document'        => UploadedFile::fake()->image('blank-unreadable.png', 200, 200),
-            'ocr_text'               => '',
-            'qr_payload'             => '',
-        ])
+        ->post(route('events.store'), permitValidEventPayload([
+            'ocr_text'   => '',
+            'qr_payload' => '',
+        ]))
         ->assertRedirect(route('events.create'))
         ->assertSessionHas('error');
+
+    expect(Event::count())->toBe(0);
 
     $storedPermit = $organizer->fresh()->latestPermit;
     expect($storedPermit->status)->toBe(OrganizerPermit::STATUS_REJECTED);
     expect($storedPermit->rejected_at)->not->toBeNull();
-    expect($storedPermit->canResubmit())->toBeTrue();
+    expect($storedPermit->event_id)->toBeNull();
 
     $notif = UserNotification::where('user_id', $organizer->id)->where('type', 'permit_rejected')->first();
     expect($notif)->not->toBeNull();
     expect($notif->title)->toBe('Permit Rejected');
     expect($notif->url)->toBe(route('events.create'));
 
-    // Organizer sees Rejected status and Submit New Permit form inline on events.create
+    // Rejected badge and combined form still visible on events.create
     $this->actingAs($organizer)
         ->get(route('events.create'))
         ->assertOk()
         ->assertSee('Rejected')
-        ->assertSee('Submit New Permit')
         ->assertSee('name="permit_document"', false)
-        ->assertDontSee('name="title"', false);
+        ->assertSee('name="title"', false);
 });

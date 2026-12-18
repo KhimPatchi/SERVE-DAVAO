@@ -104,13 +104,14 @@
 
     <!-- Main Content -->
     <div class="max-w-5xl mx-auto">
-        @if(!($needsPermit ?? false))
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
             
-            <!-- Left Column: Form -->
+            <!-- Left Column: Combined Form -->
             <div class="lg:col-span-2">
-                <form action="{{ route('events.store') }}" method="POST" enctype="multipart/form-data" class="space-y-8">
+                <form action="{{ route('events.store') }}" method="POST" enctype="multipart/form-data" id="create-event-form" class="space-y-8">
                     @csrf
+
+                    @include('events.partials.permit-step')
                     
                     <!-- Unified Event Configuration -->
                     <div class="bg-white rounded-[2.5rem] shadow-sm border border-gray-100 p-8 md:p-10 relative overflow-hidden">
@@ -135,6 +136,25 @@
                                            value="{{ old('title') }}"
                                            class="w-full h-14 px-5 text-base font-medium border-gray-200 rounded-2xl focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 transition-all placeholder:text-gray-300 @error ('title') border-red-500 bg-red-50 @enderror"
                                            placeholder="e.g. Coastal Cleanup Drive 2024">
+                                    <div id="extracted-title-panel" class="hidden mt-3 p-4 rounded-2xl bg-blue-50/80 border border-blue-200 space-y-2">
+                                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                                            <div>
+                                                <span class="block text-[11px] font-bold uppercase tracking-wider text-blue-700">Extracted Event Title</span>
+                                                <p id="extracted-title-text" class="text-sm font-bold text-gray-900 mt-0.5"></p>
+                                            </div>
+                                            <button type="button"
+                                                    id="apply-extracted-title-btn"
+                                                    class="hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors self-start">
+                                                Apply extracted title
+                                            </button>
+                                        </div>
+                                        <p class="text-xs text-blue-800">
+                                            Extracted from your uploaded permit. Please review and correct this title if needed.
+                                        </p>
+                                    </div>
+                                    <p id="extracted-title-warning" class="hidden mt-2 text-xs text-amber-700 font-medium">
+                                        Could not detect a clear event title from the permit automatically. Please review and type the Event Title manually.
+                                    </p>
                                     @error ('title')
                                         <p class="mt-2 text-sm text-red-500 font-medium flex items-center"><i class="bi bi-exclamation-circle mr-1.5"></i>{{ $message }}</p>
                                     @enderror
@@ -397,6 +417,7 @@
                             Cancel
                         </a>
                         <button type="submit" 
+                                id="submit-event-btn"
                                 onclick="this.disabled=true;this.innerHTML='Publishing...';this.form.submit();"
                                 class="px-8 h-14 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-sm transition-colors duration-200 font-bold text-base flex items-center justify-center min-w-[160px]">
                             Publish Event
@@ -429,13 +450,9 @@
                 </div>
             </div>
         </div>
-        @else
-            @include('events.partials.permit-step')
-        @endif
     </div>
 </div>
 
-@if(!($needsPermit ?? false))
 <script>
 // Format file size
 function formatFileSize(bytes) {
@@ -746,6 +763,5 @@ document.getElementById('end_time')?.addEventListener('change', validateEndTime)
 })();
 </script>
 @endpush
-@endif
 
 @endsection

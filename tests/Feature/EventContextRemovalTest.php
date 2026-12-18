@@ -8,7 +8,9 @@ use App\Services\ContentBasedFilteringService;
 use App\Services\PreferenceService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
@@ -70,20 +72,33 @@ it('omits Event Context and skills_preferred from create and edit event forms', 
 });
 
 it('stores a new event without skills_preferred and saves skills_preferred as null', function () {
+    Storage::fake('local');
+
     $organizer = createVerifiedOrganizer();
+    $tz = config('app.timezone');
     $date = now()->addDays(4)->format('Y-m-d');
+    $issue = Carbon::today($tz)->subDays(5);
+    $expiry = Carbon::today($tz)->addMonths(6);
 
     $response = $this->actingAs($organizer)->post(route('events.store'), [
-        'title'               => 'Urban Gardening Workshop',
-        'description'         => 'Planting vegetables and composting for neighborhood families.',
-        'date'                => $date,
-        'time'                => '09:00',
-        'end_time'            => '12:00',
-        'location'            => 'Matina Town Square, Davao City',
-        'latitude'            => 7.0644,
-        'longitude'           => 125.5960,
-        'target_radius'       => 5,
-        'required_volunteers' => 15,
+        'title'                  => 'Urban Gardening Workshop',
+        'description'            => 'Planting vegetables and composting for neighborhood families.',
+        'date'                   => $date,
+        'time'                   => '09:00',
+        'end_time'               => '12:00',
+        'location'               => 'Matina Town Square, Davao City',
+        'latitude'               => 7.0644,
+        'longitude'              => 125.5960,
+        'target_radius'          => 5,
+        'required_volunteers'    => 15,
+        'organization_name'      => 'Davao Helpers',
+        'permit_number'          => 'BP-2026-888',
+        'issuing_authority'      => 'Office of the City Mayor - Davao City',
+        'permit_issue_date'      => $issue->toDateString(),
+        'permit_expiration_date' => $expiry->toDateString(),
+        'permit_document'        => UploadedFile::fake()->image('permit.png'),
+        'ocr_text'               => "Office of the City Mayor - Davao City\nMAYOR'S PERMIT\nPermit No: BP-2026-888\nIssued to: Davao Helpers\nEvent Title: Urban Gardening Workshop\nDate Issued: {$issue->toDateString()}\nValid Until: {$expiry->toDateString()}",
+        'qr_payload'             => 'https://davaocity.gov.ph/verify/BP-2026-888',
     ]);
 
     $event = Event::where('title', 'Urban Gardening Workshop')->first();

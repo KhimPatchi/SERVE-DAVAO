@@ -12,7 +12,9 @@ use App\Models\User;
 use App\Models\UserNotification;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Event as EventFacade;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
@@ -321,21 +323,33 @@ it('6. sends event_updated bell only with no group chat system message when non-
 
 it('7. creates new_event notifications for all users except organizer and new_poll notifications for all users except creator', function () {
     EventFacade::fake([UserNotificationCreated::class]);
+    Storage::fake('local');
 
     $organizer = makeVerifiedOrganizer();
     $userA     = User::factory()->create();
     $userB     = User::factory()->create();
 
-    $date = Carbon::now()->addDays(4)->format('Y-m-d');
+    $tz     = config('app.timezone');
+    $date   = Carbon::now()->addDays(4)->format('Y-m-d');
+    $issue  = Carbon::today($tz)->subDays(5);
+    $expiry = Carbon::today($tz)->addMonths(6);
 
     $this->actingAs($organizer)->post(route('events.store'), [
-        'title'               => 'Tree Planting Day',
-        'description'         => 'Planting native trees in Davao.',
-        'date'                => $date,
-        'time'                => '08:00',
-        'end_time'            => '11:00',
-        'location'            => 'Eden Nature Park',
-        'required_volunteers' => 20,
+        'title'                  => 'Tree Planting Day',
+        'description'            => 'Planting native trees in Davao.',
+        'date'                   => $date,
+        'time'                   => '08:00',
+        'end_time'               => '11:00',
+        'location'               => 'Eden Nature Park',
+        'required_volunteers'    => 20,
+        'organization_name'      => 'Davao Care Org',
+        'permit_number'          => 'BP-2026-555',
+        'issuing_authority'      => 'Office of the City Mayor - Davao City',
+        'permit_issue_date'      => $issue->toDateString(),
+        'permit_expiration_date' => $expiry->toDateString(),
+        'permit_document'        => UploadedFile::fake()->image('permit.png'),
+        'ocr_text'               => "Office of the City Mayor - Davao City\nMAYOR'S PERMIT\nPermit No: BP-2026-555\nIssued to: Davao Care Org\nEvent Title: Tree Planting Day\nDate Issued: {$issue->toDateString()}\nValid Until: {$expiry->toDateString()}",
+        'qr_payload'             => 'https://davaocity.gov.ph/verify/BP-2026-555',
     ])->assertRedirect();
 
     expect(UserNotification::where('type', 'new_event')->where('user_id', $organizer->id)->count())->toBe(0);

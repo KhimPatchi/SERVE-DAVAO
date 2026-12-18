@@ -64,11 +64,7 @@
             <div class="p-10">
                 @if($verification->status === 'approved')
                     <div class="text-center mb-8">
-                        @if(Auth::user()->canCreateEvents())
-                            <p class="text-gray-700 text-lg mb-8 leading-relaxed">🎉 Congratulations! Your identity has been successfully verified by our AI system. You now have full access to organizer features and can start creating impactful volunteer events.</p>
-                        @else
-                            <p class="text-gray-700 text-lg mb-8 leading-relaxed">🎉 Congratulations! Your identity has been successfully verified by our AI system. Click Create Event below to submit your Davao City LGU permit and start creating impactful volunteer events.</p>
-                        @endif
+                        <p class="text-gray-700 text-lg mb-8 leading-relaxed">🎉 Congratulations! Your identity has been successfully verified by our AI system. Click Create Your First Event below to upload your Davao City LGU permit and start creating impactful volunteer events.</p>
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
                             <a href="{{ route('events.create') }}" class="flex items-center justify-center gap-3 px-8 py-5 bg-emerald-600 text-white rounded-2xl font-bold shadow-lg hover:shadow-xl hover:scale-105 transition-all">
                                 <i class="bi bi-plus-circle text-xl"></i> 

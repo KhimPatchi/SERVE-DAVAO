@@ -20,6 +20,7 @@ class OrganizerPermit extends Model
 
     protected $fillable = [
         'user_id',
+        'event_id',
         'organization_name',
         'permit_number',
         'issuing_authority',
@@ -47,6 +48,11 @@ class OrganizerPermit extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function event(): BelongsTo
+    {
+        return $this->belongsTo(Event::class);
     }
 
     public function isPastExpirationDate(): bool

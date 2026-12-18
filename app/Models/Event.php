@@ -46,6 +46,11 @@ class Event extends Model
         return $this->hasMany(EventUpdate::class);
     }
 
+    public function permits()
+    {
+        return $this->hasMany(OrganizerPermit::class, 'event_id');
+    }
+
     public function audits()
     {
         return $this->morphMany(Audit::class, 'auditable');

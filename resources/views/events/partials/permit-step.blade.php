@@ -1,293 +1,240 @@
 @php
-    $isActiveSubmission = isset($latestPermit) && $latestPermit->isActiveSubmission();
-    $isResubmission     = isset($latestPermit) && $latestPermit->canResubmit();
-    $effectiveStatus    = isset($latestPermit) ? $latestPermit->effectiveStatus() : null;
-    $checks             = isset($latestPermit) ? ($latestPermit->ocr_data['checks'] ?? []) : [];
+    $effectiveStatus = isset($latestPermit) ? $latestPermit->effectiveStatus() : null;
+    $checks          = isset($latestPermit) ? ($latestPermit->ocr_data['checks'] ?? []) : [];
 @endphp
 
-<div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
-    <!-- Left Column: Step 1 LGU Permit Panel -->
-    <div class="lg:col-span-2 space-y-6">
-        <div class="bg-white rounded-[2.5rem] shadow-sm border border-gray-100 p-8 md:p-10 relative overflow-hidden">
-            <div class="absolute top-0 left-0 w-full h-1.5 bg-gradient-to-r from-blue-500 to-indigo-600"></div>
+<div class="bg-white rounded-[2.5rem] shadow-sm border border-gray-100 p-8 md:p-10 relative overflow-hidden">
+    <div class="absolute top-0 left-0 w-full h-1.5 bg-gradient-to-r from-blue-500 to-indigo-600"></div>
 
-            <div class="flex items-start gap-4 mb-6">
-                <div class="w-12 h-12 rounded-2xl bg-blue-50 flex items-center justify-center text-blue-600 text-2xl flex-shrink-0">
-                    <i class="bi bi-file-earmark-check"></i>
-                </div>
-                <div>
-                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800 mb-1.5">
-                        Step 1: Davao City LGU Permit
+    <div class="flex items-start gap-4 mb-6">
+        <div class="w-12 h-12 rounded-2xl bg-blue-50 flex items-center justify-center text-blue-600 text-2xl flex-shrink-0">
+            <i class="bi bi-file-earmark-check"></i>
+        </div>
+        <div>
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800 mb-1.5">
+                Step 1: Davao City LGU Permit
+            </span>
+            <h2 class="text-xl font-bold text-gray-900">Davao City LGU Permit</h2>
+            <p class="text-sm text-gray-600 mt-1 leading-relaxed">
+                Upload a valid Davao City LGU permit for this event. Our scanner will extract the event title and verify your permit details automatically when you submit.
+            </p>
+        </div>
+    </div>
+
+    @if(isset($latestPermit) && $latestPermit)
+        @php
+            $badgeConfig = match ($effectiveStatus) {
+                'verified'              => ['bg-emerald-100 text-emerald-800 border-emerald-200', 'Verified'],
+                'pending'               => ['bg-slate-100 text-slate-800 border-slate-200', 'Pending'],
+                'under_review'          => ['bg-blue-100 text-blue-800 border-blue-200', 'Under Review'],
+                'resubmission_required' => ['bg-amber-100 text-amber-800 border-amber-200', 'Resubmission Required'],
+                'expired'               => ['bg-orange-100 text-orange-800 border-orange-200', 'Expired'],
+                'rejected'              => ['bg-red-100 text-red-800 border-red-200', 'Rejected'],
+                default                 => ['bg-gray-100 text-gray-800 border-gray-200', ucfirst((string) $effectiveStatus)],
+            };
+            [$badgeClass, $badgeLabel] = $badgeConfig;
+        @endphp
+
+        <div class="mb-6 p-5 rounded-2xl border {{ $effectiveStatus === 'verified' ? 'bg-emerald-50/60 border-emerald-200' : 'bg-amber-50/70 border-amber-200' }} space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div class="space-y-1">
+                    <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold border {{ $badgeClass }}">
+                        {{ $badgeLabel }}
                     </span>
-                    <h2 class="text-2xl font-bold text-gray-900">Davao City LGU Permit Verification</h2>
-                    <p class="text-sm text-gray-600 mt-1 leading-relaxed">
-                        A valid Davao City LGU permit is required before publishing an event. Once verified, this page will immediately unlock the event creation form.
+                    <p class="text-sm font-bold text-gray-900">
+                        Latest Submission: Permit #{{ $latestPermit->permit_number }} · {{ $latestPermit->organization_name }}
+                    </p>
+                    <p class="text-xs text-gray-600">
+                        Issued {{ $latestPermit->permit_issue_date?->format('M d, Y') ?? 'N/A' }} · Expires {{ $latestPermit->permit_expiration_date?->format('M d, Y') ?? 'N/A' }}
                     </p>
                 </div>
+
+                <a href="{{ route('organizer.permit.document', $latestPermit) }}"
+                   target="_blank"
+                   class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 text-xs font-semibold transition-colors self-start">
+                    <i class="bi bi-file-earmark-arrow-down"></i>
+                    <span>View Uploaded Document</span>
+                </a>
             </div>
 
-            @if($latestPermit)
-                @php
-                    $badgeConfig = match ($effectiveStatus) {
-                        'verified'              => ['bg-emerald-100 text-emerald-800 border-emerald-200', 'Verified'],
-                        'pending'               => ['bg-slate-100 text-slate-800 border-slate-200', 'Pending'],
-                        'under_review'          => ['bg-blue-100 text-blue-800 border-blue-200', 'Under Review'],
-                        'resubmission_required' => ['bg-amber-100 text-amber-800 border-amber-200', 'Resubmission Required'],
-                        'expired'               => ['bg-orange-100 text-orange-800 border-orange-200', 'Expired'],
-                        'rejected'              => ['bg-red-100 text-red-800 border-red-200', 'Rejected'],
-                        default                 => ['bg-gray-100 text-gray-800 border-gray-200', ucfirst((string) $effectiveStatus)],
-                    };
-                    [$badgeClass, $badgeLabel] = $badgeConfig;
-                @endphp
-
-                <div class="mb-6 p-5 rounded-2xl border {{ $isActiveSubmission ? 'bg-blue-50/70 border-blue-200' : 'bg-amber-50/70 border-amber-200' }} space-y-4">
-                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                        <div class="space-y-1">
-                            <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold border {{ $badgeClass }}">
-                                {{ $badgeLabel }}
-                            </span>
-                            <p class="text-sm font-bold text-gray-900">
-                                Permit #{{ $latestPermit->permit_number }} · {{ $latestPermit->organization_name }}
-                            </p>
-                            <p class="text-xs text-gray-600">
-                                Issued {{ $latestPermit->permit_issue_date?->format('M d, Y') ?? 'N/A' }} · Expires {{ $latestPermit->permit_expiration_date?->format('M d, Y') ?? 'N/A' }}
-                            </p>
-                        </div>
-
-                        <a href="{{ route('organizer.permit.document', $latestPermit) }}"
-                           target="_blank"
-                           class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 text-xs font-semibold transition-colors self-start">
-                            <i class="bi bi-file-earmark-arrow-down"></i>
-                            <span>View Uploaded Document</span>
-                        </a>
-                    </div>
-
-                    @if($latestPermit->status_reason)
-                        <div class="p-3.5 rounded-xl bg-white/80 border border-gray-200 text-sm text-gray-800">
-                            <span class="font-bold block text-xs uppercase tracking-wider text-gray-500 mb-1">Verification Remarks</span>
-                            <p>{{ $latestPermit->status_reason }}</p>
-                        </div>
-                    @elseif($isActiveSubmission)
-                        <p class="text-sm text-blue-900 font-medium">
-                            Your Davao City LGU permit submission is currently {{ $effectiveStatus === 'pending' ? 'pending' : 'under review' }}. Please wait for verification to complete before submitting another permit or creating an event.
-                        </p>
-                    @endif
-
-                    @if(!empty($checks))
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                            @foreach($checks as $key => $check)
-                                @php $passed = (bool) ($check['passed'] ?? false); @endphp
-                                <div class="p-3 rounded-xl border bg-white {{ $passed ? 'border-emerald-200' : 'border-red-200' }}">
-                                    <div class="flex items-center justify-between gap-2">
-                                        <span class="text-xs font-semibold text-gray-900">{{ ucwords(str_replace('_', ' ', $key)) }}</span>
-                                        <span class="text-xs font-bold {{ $passed ? 'text-emerald-700' : 'text-red-700' }}">
-                                            {{ $passed ? 'Passed' : 'Failed' }}
-                                        </span>
-                                    </div>
-                                    @if(!empty($check['reason']))
-                                        <p class="text-[11px] text-gray-600 mt-1">{{ $check['reason'] }}</p>
-                                    @endif
-                                </div>
-                            @endforeach
-                        </div>
-                    @endif
+            @if($latestPermit->status_reason)
+                <div class="p-3.5 rounded-xl bg-white/80 border border-gray-200 text-sm text-gray-800">
+                    <span class="font-bold block text-xs uppercase tracking-wider text-gray-500 mb-1">Verification Remarks</span>
+                    <p>{{ $latestPermit->status_reason }}</p>
                 </div>
             @endif
 
-            @if(!$isActiveSubmission)
-                <form action="{{ route('events.permit.store') }}" method="POST" enctype="multipart/form-data" id="permit-form" class="space-y-6">
-                    @csrf
-
-                    <input type="hidden" name="ocr_text" id="ocr_text" value="{{ old('ocr_text') }}">
-                    <input type="hidden" name="qr_payload" id="qr_payload" value="{{ old('qr_payload') }}">
-
-                    <div>
-                        <label for="permit_document" class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2.5 pl-1">
-                            LGU Permit Document (PDF, JPG, or PNG, max 10MB) <span class="text-red-500">*</span>
-                        </label>
-                        <div class="border-2 border-dashed border-gray-300 rounded-2xl p-6 text-center hover:border-blue-400 transition-colors bg-gray-50/50">
-                            <input
-                                type="file"
-                                name="permit_document"
-                                id="permit_document"
-                                accept=".pdf,.jpg,.jpeg,.png"
-                                required
-                                class="block w-full text-sm text-gray-600 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
-                            >
-                            <p class="text-xs text-gray-500 mt-2">
-                                Stored securely on private storage. Only you can access your uploaded permit document.
-                            </p>
-                        </div>
-                        @error('permit_document')
-                            <p class="mt-2 text-sm text-red-600 font-medium">{{ $message }}</p>
-                        @enderror
-
-                        <div id="scan-status" class="hidden mt-3 px-4 py-3 rounded-xl text-sm font-medium border"></div>
-                    </div>
-
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <div class="md:col-span-2">
-                            <label for="organization_name" class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2.5 pl-1">
-                                Organization Name <span class="text-red-500">*</span>
-                            </label>
-                            <input
-                                type="text"
-                                id="organization_name"
-                                name="organization_name"
-                                required
-                                maxlength="255"
-                                value="{{ old('organization_name', $defaultOrganizationName) }}"
-                                class="w-full h-14 px-5 text-base font-medium border-gray-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all"
-                                placeholder="Must match your verified organizer organization name"
-                            >
-                            @error('organization_name')
-                                <p class="mt-1.5 text-sm text-red-600 font-medium">{{ $message }}</p>
-                            @enderror
-                        </div>
-
-                        <div>
-                            <label for="permit_number" class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2.5 pl-1">
-                                Permit Number <span class="text-red-500">*</span>
-                            </label>
-                            <input
-                                type="text"
-                                id="permit_number"
-                                name="permit_number"
-                                required
-                                maxlength="100"
-                                value="{{ old('permit_number') }}"
-                                class="w-full h-14 px-5 text-base font-medium border-gray-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all"
-                                placeholder="e.g., BP-2026-00123"
-                            >
-                            @error('permit_number')
-                                <p class="mt-1.5 text-sm text-red-600 font-medium">{{ $message }}</p>
-                            @enderror
-                        </div>
-
-                        <div>
-                            <label for="issuing_authority" class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2.5 pl-1">
-                                Issuing Authority <span class="text-red-500">*</span>
-                            </label>
-                            <input
-                                type="text"
-                                id="issuing_authority"
-                                name="issuing_authority"
-                                required
-                                maxlength="255"
-                                value="{{ old('issuing_authority') }}"
-                                class="w-full h-14 px-5 text-base font-medium border-gray-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all"
-                                placeholder="e.g., Office of the City Mayor - Davao City"
-                            >
-                            @error('issuing_authority')
-                                <p class="mt-1.5 text-sm text-red-600 font-medium">{{ $message }}</p>
-                            @enderror
-                        </div>
-
-                        <div>
-                            <label for="permit_issue_date" class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2.5 pl-1">
-                                Permit Issue Date <span class="text-red-500">*</span>
-                            </label>
-                            <input
-                                type="date"
-                                id="permit_issue_date"
-                                name="permit_issue_date"
-                                required
-                                value="{{ old('permit_issue_date') }}"
-                                class="w-full h-14 px-5 text-base font-medium border-gray-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all text-gray-600"
-                            >
-                            @error('permit_issue_date')
-                                <p class="mt-1.5 text-sm text-red-600 font-medium">{{ $message }}</p>
-                            @enderror
-                        </div>
-
-                        <div>
-                            <label for="permit_expiration_date" class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2.5 pl-1">
-                                Permit Expiration Date <span class="text-red-500">*</span>
-                            </label>
-                            <input
-                                type="date"
-                                id="permit_expiration_date"
-                                name="permit_expiration_date"
-                                required
-                                value="{{ old('permit_expiration_date') }}"
-                                class="w-full h-14 px-5 text-base font-medium border-gray-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all text-gray-600"
-                            >
-                            @error('permit_expiration_date')
-                                <p class="mt-1.5 text-sm text-red-600 font-medium">{{ $message }}</p>
-                            @enderror
-                        </div>
-                    </div>
-
-                    <div class="pt-4 border-t border-gray-100 flex flex-col-reverse sm:flex-row justify-end gap-3">
-                        <a href="{{ route('volunteers.organized-events') }}"
-                           class="px-6 h-12 flex items-center justify-center rounded-xl border border-gray-200 text-gray-600 font-semibold hover:bg-gray-50 transition-colors">
-                            Back to My Events
-                        </a>
-                        <button type="submit"
-                                class="px-8 h-12 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-sm hover:shadow-md transition-all">
-                            {{ $isResubmission ? 'Submit New Permit' : 'Submit Permit for Verification' }}
-                        </button>
-                    </div>
-                </form>
-            @endif
-        </div>
-
-        @if(isset($permits) && $permits->count() > 1)
-            <div class="bg-white rounded-[2rem] shadow-sm border border-gray-100 overflow-hidden">
-                <div class="px-6 py-4 border-b border-gray-100">
-                    <h3 class="text-base font-bold text-gray-900">Permit Submission History</h3>
-                </div>
-                <div class="divide-y divide-gray-100">
-                    @foreach($permits as $item)
-                        @php $itemStatus = $item->effectiveStatus(); @endphp
-                        <div class="px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                            <div>
-                                <p class="font-semibold text-sm text-gray-900">{{ $item->permit_number }} — {{ $item->organization_name }}</p>
-                                <p class="text-xs text-gray-500">
-                                    Submitted {{ $item->created_at?->format('M d, Y g:i A') }} · Expires {{ $item->permit_expiration_date?->format('M d, Y') }}
-                                </p>
-                            </div>
-                            <div class="flex items-center gap-3">
-                                <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-gray-100 text-gray-700">
-                                    {{ str_replace('_', ' ', ucfirst($itemStatus)) }}
+            @if(!empty($checks))
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    @foreach($checks as $key => $check)
+                        @php $passed = (bool) ($check['passed'] ?? false); @endphp
+                        <div class="p-3 rounded-xl border bg-white {{ $passed ? 'border-emerald-200' : 'border-red-200' }}">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-xs font-semibold text-gray-900">{{ ucwords(str_replace('_', ' ', $key)) }}</span>
+                                <span class="text-xs font-bold {{ $passed ? 'text-emerald-700' : 'text-red-700' }}">
+                                    {{ $passed ? 'Passed' : 'Failed' }}
                                 </span>
-                                <a href="{{ route('organizer.permit.document', $item) }}" target="_blank" class="text-xs font-semibold text-blue-600 hover:underline">
-                                    View Document
-                                </a>
                             </div>
+                            @if(!empty($check['reason']))
+                                <p class="text-[11px] text-gray-600 mt-1">{{ $check['reason'] }}</p>
+                            @endif
                         </div>
                     @endforeach
                 </div>
-            </div>
-        @endif
-    </div>
+            @endif
+        </div>
+    @endif
 
-    <!-- Right Column: Permit Checklist -->
-    <div class="lg:col-span-1">
-        <div class="bg-blue-50/60 rounded-[2.5rem] p-8 border border-blue-100">
-            <div class="w-12 h-12 rounded-2xl bg-blue-100 flex items-center justify-center text-blue-600 text-xl mb-6">
-                <i class="bi bi-shield-check"></i>
+    <input type="hidden" name="ocr_text" id="ocr_text" value="{{ old('ocr_text') }}">
+    <input type="hidden" name="qr_payload" id="qr_payload" value="{{ old('qr_payload') }}">
+
+    <div class="space-y-6">
+        <div>
+            <label for="permit_document" class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2.5 pl-1">
+                LGU Permit Document (PDF, JPG, or PNG, max 10MB) <span class="text-red-500">*</span>
+            </label>
+            <div class="border-2 border-dashed border-gray-300 rounded-2xl p-6 text-center hover:border-blue-400 transition-colors bg-gray-50/50">
+                <input
+                    type="file"
+                    name="permit_document"
+                    id="permit_document"
+                    accept=".pdf,.jpg,.jpeg,.png"
+                    required
+                    class="block w-full text-sm text-gray-600 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
+                >
+                <p class="text-xs text-gray-500 mt-2">
+                    Stored securely on private storage. Only you can access your uploaded permit document.
+                </p>
             </div>
-            <h3 class="text-lg font-bold text-gray-900 mb-3">Automatic Permit Checks</h3>
-            <ul class="space-y-4">
-                <li class="flex gap-3 items-start">
-                    <i class="bi bi-check-lg text-blue-600 font-bold mt-1"></i>
-                    <span class="text-sm text-gray-600 font-medium">Organization name matches your verified organizer profile.</span>
-                </li>
-                <li class="flex gap-3 items-start">
-                    <i class="bi bi-check-lg text-blue-600 font-bold mt-1"></i>
-                    <span class="text-sm text-gray-600 font-medium">Permit number, issuing authority, and validity dates are readable on the uploaded document.</span>
-                </li>
-                <li class="flex gap-3 items-start">
-                    <i class="bi bi-check-lg text-blue-600 font-bold mt-1"></i>
-                    <span class="text-sm text-gray-600 font-medium">Official Davao City verification QR code is present and unexpired.</span>
-                </li>
-            </ul>
+            @error('permit_document')
+                <p class="mt-2 text-sm text-red-600 font-medium">{{ $message }}</p>
+            @enderror
+
+            <div id="scan-status" class="hidden mt-3 px-4 py-3 rounded-xl text-sm font-medium border"></div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div class="md:col-span-2">
+                <label for="organization_name" class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2.5 pl-1">
+                    Organization Name <span class="text-red-500">*</span>
+                </label>
+                <input
+                    type="text"
+                    id="organization_name"
+                    name="organization_name"
+                    required
+                    maxlength="255"
+                    value="{{ old('organization_name', $defaultOrganizationName ?? '') }}"
+                    class="w-full h-14 px-5 text-base font-medium border-gray-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all"
+                    placeholder="Must match your verified organizer organization name"
+                >
+                @error('organization_name')
+                    <p class="mt-1.5 text-sm text-red-600 font-medium">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div>
+                <label for="permit_number" class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2.5 pl-1">
+                    Permit Number <span class="text-red-500">*</span>
+                </label>
+                <input
+                    type="text"
+                    id="permit_number"
+                    name="permit_number"
+                    required
+                    maxlength="100"
+                    value="{{ old('permit_number') }}"
+                    class="w-full h-14 px-5 text-base font-medium border-gray-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all"
+                    placeholder="e.g., BP-2026-00123"
+                >
+                @error('permit_number')
+                    <p class="mt-1.5 text-sm text-red-600 font-medium">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div>
+                <label for="issuing_authority" class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2.5 pl-1">
+                    Issuing Authority <span class="text-red-500">*</span>
+                </label>
+                <input
+                    type="text"
+                    id="issuing_authority"
+                    name="issuing_authority"
+                    required
+                    maxlength="255"
+                    value="{{ old('issuing_authority') }}"
+                    class="w-full h-14 px-5 text-base font-medium border-gray-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all"
+                    placeholder="e.g., Office of the City Mayor - Davao City"
+                >
+                @error('issuing_authority')
+                    <p class="mt-1.5 text-sm text-red-600 font-medium">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div>
+                <label for="permit_issue_date" class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2.5 pl-1">
+                    Permit Issue Date <span class="text-red-500">*</span>
+                </label>
+                <input
+                    type="date"
+                    id="permit_issue_date"
+                    name="permit_issue_date"
+                    required
+                    value="{{ old('permit_issue_date') }}"
+                    class="w-full h-14 px-5 text-base font-medium border-gray-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all text-gray-600"
+                >
+                @error('permit_issue_date')
+                    <p class="mt-1.5 text-sm text-red-600 font-medium">{{ $message }}</p>
+                @enderror
+            </div>
+
+            <div>
+                <label for="permit_expiration_date" class="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2.5 pl-1">
+                    Permit Expiration Date <span class="text-red-500">*</span>
+                </label>
+                <input
+                    type="date"
+                    id="permit_expiration_date"
+                    name="permit_expiration_date"
+                    required
+                    value="{{ old('permit_expiration_date') }}"
+                    class="w-full h-14 px-5 text-base font-medium border-gray-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all text-gray-600"
+                >
+                @error('permit_expiration_date')
+                    <p class="mt-1.5 text-sm text-red-600 font-medium">{{ $message }}</p>
+                @enderror
+            </div>
         </div>
     </div>
+
+    @if(isset($permits) && $permits->count() > 1)
+        <div class="mt-6 pt-6 border-t border-gray-100">
+            <h3 class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3">Permit Submission History</h3>
+            <div class="divide-y divide-gray-100 rounded-2xl border border-gray-100 overflow-hidden">
+                @foreach($permits as $item)
+                    @php $itemStatus = $item->effectiveStatus(); @endphp
+                    <div class="px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 bg-gray-50/40">
+                        <div>
+                            <p class="font-semibold text-xs text-gray-900">{{ $item->permit_number }} — {{ $item->organization_name }}</p>
+                            <p class="text-[11px] text-gray-500">
+                                Submitted {{ $item->created_at?->format('M d, Y g:i A') }} · Expires {{ $item->permit_expiration_date?->format('M d, Y') }}
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-gray-100 text-gray-700">
+                                {{ str_replace('_', ' ', ucfirst($itemStatus)) }}
+                            </span>
+                            <a href="{{ route('organizer.permit.document', $item) }}" target="_blank" class="text-xs font-semibold text-blue-600 hover:underline">
+                                View Document
+                            </a>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    @endif
 </div>
 
-@if(!$isActiveSubmission)
 @push('scripts')
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
@@ -298,15 +245,32 @@
     const ocrInput = document.getElementById('ocr_text');
     const qrInput = document.getElementById('qr_payload');
     const statusBox = document.getElementById('scan-status');
+    const titleInput = document.getElementById('title');
+    const titlePanel = document.getElementById('extracted-title-panel');
+    const titleText = document.getElementById('extracted-title-text');
+    const applyTitleBtn = document.getElementById('apply-extracted-title-btn');
+    const titleWarning = document.getElementById('extracted-title-warning');
+    const submitBtn = document.getElementById('submit-event-btn');
+    const createForm = document.getElementById('create-event-form');
 
     if (!fileInput || !ocrInput || !qrInput || !statusBox) {
         return;
+    }
+
+    if (createForm && submitBtn) {
+        createForm.addEventListener('submit', function (e) {
+            if (submitBtn.dataset.scanning === '1') {
+                e.preventDefault();
+            }
+        });
     }
 
     if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
         window.pdfjsLib.GlobalWorkerOptions.workerSrc =
             'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     }
+
+    let lastAutoExtractedTitle = '';
 
     function setScanStatus(message, tone) {
         statusBox.classList.remove(
@@ -333,6 +297,187 @@
         if (el && el.value.trim() === '') {
             el.value = value;
         }
+    }
+
+    function normalizeForCompare(str) {
+        return (str || '')
+            .toLowerCase()
+            .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function cleanExtractedTitle(raw) {
+        const cleaned = (raw || '')
+            .replace(/^[•\-\*:\s–—]+/u, '')
+            .replace(/\s+/g, ' ')
+            .replace(/[,.;:]+$/u, '')
+            .trim();
+        if (cleaned.length < 4 || cleaned.length > 140) {
+            return null;
+        }
+        return cleaned;
+    }
+
+    function isExcludedTitleLine(line) {
+        const norm = normalizeForCompare(line);
+        if (!norm) return true;
+
+        const orgVal = document.getElementById('organization_name')?.value || '';
+        const authVal = document.getElementById('issuing_authority')?.value || '';
+        const permitVal = document.getElementById('permit_number')?.value || '';
+        if (orgVal && norm === normalizeForCompare(orgVal)) return true;
+        if (authVal && norm === normalizeForCompare(authVal)) return true;
+        if (permitVal && norm === normalizeForCompare(permitVal)) return true;
+
+        if (/^https?:\/\/|^www\./i.test(line)) return true;
+        if (/^[\d\-\/\.\s,:]+$/.test(line) || /^[A-Z]{1,6}[\-\/]\d[\w\-\/]*$/i.test(line)) return true;
+
+        const boilerplate = [
+            /^republic of the philippines$/i,
+            /^city government of davao$/i,
+            /^office of the city mayor/i,
+            /^(?:mayor'?s|business|special|barangay)\s+(?:permit|clearance)/i,
+            /^(?:permit\s*(?:no|number|#)|issued\s+(?:to|on|at)|date\s+issued|issue\s+date|expir(?:es|y|ation)\s*(?:date|on)?|valid\s+(?:until|thru|through|from)|issuing\s+authority|organization|applicant|address|venue|location|official\s+receipt|o\.?r\.?\s*(?:no|number)|amount\s+paid|tel|phone|email|tin)\b/i,
+            /\b(?:street|st\.|avenue|ave\.|road|rd\.|boulevard|blvd\.|barangay|brgy\.|purok|subdivision|subd\.)\b.*\bdavao\s+city\b/i,
+            /^\d{1,5}\s+\S+.*(?:street|st\.|avenue|ave\.|road|rd\.|boulevard|blvd\.|barangay|brgy\.|purok|davao)/i,
+            /^davao\s+city$/i,
+            /^philippines$/i,
+        ];
+
+        return boilerplate.some((rx) => rx.test(line));
+    }
+
+    function scoreFallbackLine(line, lineMeta, seenHeading) {
+        const words = line.split(/\s+/);
+        const wordCount = words.length;
+        if (wordCount < 2 || wordCount > 12) return -1;
+        if (!seenHeading && wordCount < 3) return -1;
+
+        let score = seenHeading ? 30 : 10;
+        if (wordCount >= 3 && wordCount <= 8) score += 20;
+
+        // Prefer title-case / alphabetic words over mostly digits
+        const titleCaseWords = words.filter((w) => /^[A-Z][a-zA-Z0-9'\-]*$/.test(w)).length;
+        score += Math.round((titleCaseWords / wordCount) * 15);
+
+        if (lineMeta) {
+            const conf = Number(lineMeta.confidence || 0);
+            if (conf >= 70) score += 10;
+            if (lineMeta.bbox && typeof lineMeta.bbox.y1 === 'number' && typeof lineMeta.bbox.y0 === 'number') {
+                const height = lineMeta.bbox.y1 - lineMeta.bbox.y0;
+                if (height > 18) score += 10;
+            }
+        }
+
+        return score;
+    }
+
+    function extractEventTitleFromText(text, ocrLines) {
+        if (!text) return null;
+
+        const lines = text
+            .split(/\r?\n/)
+            .map((line) => line.replace(/\s+/g, ' ').trim())
+            .filter(Boolean);
+
+        if (!lines.length) return null;
+
+        const metaByNorm = new Map();
+        if (Array.isArray(ocrLines)) {
+            for (const item of ocrLines) {
+                const rawLine = (item && item.text) ? item.text.replace(/\s+/g, ' ').trim() : '';
+                if (!rawLine) continue;
+                metaByNorm.set(normalizeForCompare(rawLine), item);
+            }
+        }
+
+        const labelPattern = /^(?:event\s*title|title\s+of\s+(?:the\s+)?(?:event|activity)|name\s+of\s+(?:the\s+)?(?:event|activity)|event\s*name|activity\s*title|activity\s*\/\s*event|title)\b\s*[:\-–—]?\s*(.*)$/i;
+        const eventColonPattern = /^event\s*[:\-–—]\s*(.+)$/i;
+
+        for (let i = 0; i < lines.length; i++) {
+            let candidate = null;
+            const labelMatch = lines[i].match(labelPattern);
+            if (labelMatch) {
+                const inline = (labelMatch[1] || '').trim();
+                if (inline) {
+                    candidate = inline;
+                } else if (i + 1 < lines.length) {
+                    candidate = lines[i + 1];
+                }
+            } else {
+                const colonMatch = lines[i].match(eventColonPattern);
+                if (colonMatch) {
+                    candidate = (colonMatch[1] || '').trim();
+                }
+            }
+
+            if (candidate !== null) {
+                const cleaned = cleanExtractedTitle(candidate);
+                if (cleaned && !isExcludedTitleLine(cleaned)) {
+                    return cleaned;
+                }
+            }
+        }
+
+        let seenHeading = false;
+        let bestCandidate = null;
+        let bestScore = -1;
+
+        for (const line of lines) {
+            if (/permit|clearance|authorization/i.test(line)) {
+                seenHeading = true;
+            }
+            const cleaned = cleanExtractedTitle(line);
+            if (!cleaned || isExcludedTitleLine(cleaned)) continue;
+
+            const score = scoreFallbackLine(cleaned, metaByNorm.get(normalizeForCompare(cleaned)), seenHeading);
+            if (score > bestScore) {
+                bestScore = score;
+                bestCandidate = cleaned;
+            }
+        }
+
+        return bestCandidate;
+    }
+
+    function applyExtractedTitleReview(extractedTitle) {
+        if (!titleInput || !titlePanel || !titleText || !applyTitleBtn || !titleWarning) {
+            return;
+        }
+
+        if (!extractedTitle) {
+            titlePanel.classList.add('hidden');
+            applyTitleBtn.classList.add('hidden');
+            titleWarning.classList.remove('hidden');
+            return;
+        }
+
+        titleWarning.classList.add('hidden');
+        titleText.textContent = extractedTitle;
+        titlePanel.classList.remove('hidden');
+
+        const currentTitle = titleInput.value.trim();
+        if (currentTitle === '' || currentTitle === lastAutoExtractedTitle) {
+            titleInput.value = extractedTitle;
+            lastAutoExtractedTitle = extractedTitle;
+            applyTitleBtn.classList.add('hidden');
+        } else if (normalizeForCompare(currentTitle) === normalizeForCompare(extractedTitle)) {
+            lastAutoExtractedTitle = extractedTitle;
+            applyTitleBtn.classList.add('hidden');
+        } else {
+            applyTitleBtn.classList.remove('hidden');
+        }
+    }
+
+    if (applyTitleBtn && titleInput && titleText) {
+        applyTitleBtn.addEventListener('click', function () {
+            const candidate = titleText.textContent.trim();
+            if (!candidate) return;
+            titleInput.value = candidate;
+            lastAutoExtractedTitle = candidate;
+            applyTitleBtn.classList.add('hidden');
+        });
     }
 
     function toIsoDate(raw) {
@@ -441,9 +586,20 @@
         ocrInput.value = '';
         qrInput.value = '';
 
+        if (titlePanel) titlePanel.classList.add('hidden');
+        if (applyTitleBtn) applyTitleBtn.classList.add('hidden');
+        if (titleWarning) titleWarning.classList.add('hidden');
+
         if (!file) {
             statusBox.classList.add('hidden');
             return;
+        }
+
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.dataset.scanning = '1';
+            submitBtn.dataset.originalText = submitBtn.textContent;
+            submitBtn.textContent = 'Scanning Permit...';
         }
 
         setScanStatus('Scanning document…', 'info');
@@ -456,28 +612,42 @@
             }
 
             let extractedText = '';
+            let ocrLines = [];
             if (window.Tesseract && typeof window.Tesseract.recognize === 'function') {
                 const ocrResult = await window.Tesseract.recognize(canvas, 'eng');
                 extractedText = (ocrResult && ocrResult.data && ocrResult.data.text) ? ocrResult.data.text.trim() : '';
+                ocrLines = (ocrResult && ocrResult.data && Array.isArray(ocrResult.data.lines)) ? ocrResult.data.lines : [];
             }
 
             if (extractedText) {
                 ocrInput.value = extractedText;
                 autoFillFromText(extractedText);
+                const extractedTitle = extractEventTitleFromText(extractedText, ocrLines);
+                applyExtractedTitleReview(extractedTitle);
+            } else {
+                applyExtractedTitleReview(null);
             }
 
             if (extractedText && qrValue) {
-                setScanStatus('Document scanned successfully (text and QR code detected). Review the fields below before submitting.', 'success');
+                setScanStatus('Document scanned successfully (text and QR code detected). Review the permit details and event title below before submitting.', 'success');
             } else if (extractedText || qrValue) {
-                setScanStatus('Partial document scan complete. Please review and verify your permit details before submitting.', 'warn');
+                setScanStatus('Partial document scan complete. Please review and verify your permit details and event title before submitting.', 'warn');
             } else {
-                setScanStatus('Automatic scan could not extract text or QR details. You may still submit the document for review.', 'warn');
+                setScanStatus('Automatic scan could not extract text or QR details. You may still complete the fields and submit.', 'warn');
             }
         } catch (err) {
             setScanStatus('Automatic document scanning is unavailable right now. You may still fill in the form and submit.', 'warn');
+        } finally {
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                if (submitBtn.dataset.originalText) {
+                    submitBtn.textContent = submitBtn.dataset.originalText;
+                    delete submitBtn.dataset.originalText;
+                }
+                delete submitBtn.dataset.scanning;
+            }
         }
     });
 })();
 </script>
 @endpush
-@endif

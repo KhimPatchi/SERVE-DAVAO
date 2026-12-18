@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\EventRequest;
 use App\Models\Event;
 use App\Models\EventUpdate;
+use App\Models\OrganizerPermit;
 use App\Services\EventService;
 use App\Services\ContentBasedFilteringService;
 use App\Services\NotificationService;
@@ -14,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use App\Traits\StoresPreviousUrl;
 
 class EventController extends Controller
@@ -162,7 +164,6 @@ class EventController extends Controller
 
         $this->permitService->expireStalePermitsForUser($user);
 
-        $needsPermit = !$user->canCreateEvents();
         $approvedVerification = $user->organizerVerification()
             ->where('status', 'approved')
             ->latest('id')
@@ -171,7 +172,6 @@ class EventController extends Controller
         $latestPermit = $permits->first();
 
         return view('events.create', [
-            'needsPermit'             => $needsPermit,
             'approvedVerification'    => $approvedVerification,
             'defaultOrganizationName' => $approvedVerification?->organization_name ?? '',
             'latestPermit'            => $latestPermit,
@@ -191,21 +191,49 @@ class EventController extends Controller
 
         $this->permitService->expireStalePermitsForUser($user);
 
-        if (!$user->canCreateEvents()) {
-            return redirect()->route('events.create')
-                             ->with('error', 'You need a verified, valid Davao City LGU permit to create events.');
-        }
-
         try {
-            $event = $this->eventService->createEvent($request->validated(), Auth::user());
+            $validated = $request->validated();
+
+            $permitKeys = [
+                'organization_name',
+                'permit_number',
+                'issuing_authority',
+                'permit_issue_date',
+                'permit_expiration_date',
+                'permit_document',
+                'ocr_text',
+                'qr_payload',
+            ];
+
+            $permitData = array_intersect_key($validated, array_flip($permitKeys));
+            $eventData  = array_diff_key($validated, array_flip($permitKeys));
+
+            $result     = $this->permitService->submit($user, $permitData, $request->file('permit_document'));
+            $permit     = $result['permit'];
+            $inspection = $result['inspection'];
+
+            if ($permit->status !== OrganizerPermit::STATUS_VERIFIED) {
+                return redirect()->route('events.create')
+                                 ->withInput($request->except(['permit_document', 'event_image']))
+                                 ->with('error', $inspection['reason']);
+            }
+
+            $event = DB::transaction(function () use ($eventData, $user, $permit) {
+                $created = $this->eventService->createEvent($eventData, $user);
+                $permit->update(['event_id' => $created->id]);
+
+                return $created;
+            });
 
             $this->notificationService->notifyEventCreated($event);
 
             return redirect()->route('events.show', $event)
                              ->with('success', 'Event created successfully! It is now live and visible to volunteers.');
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (\Exception $e) {
             return back()->with('error', 'Failed to create event: ' . $e->getMessage())
-                         ->withInput();
+                         ->withInput($request->except(['permit_document', 'event_image']));
         }
     }
 
