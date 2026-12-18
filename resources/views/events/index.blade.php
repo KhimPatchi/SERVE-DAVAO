@@ -40,17 +40,11 @@
                         {{-- Export Button removed (was for admins) --}}
 
                         @auth
-                            @if(Auth::user()->canCreateEvents())
+                            @if(Auth::user()->isVerifiedOrganizer())
                             <a href="{{ route('events.create') }}"
                             class="inline-flex items-center gap-3 rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 px-6 py-3.5 text-base font-semibold text-white transition-all hover:shadow-lg hover:scale-105 shadow-md">
                                 <i class="bi bi-plus-circle text-lg"></i>
                                 Create Event
-                            </a>
-                            @elseif(Auth::user()->isVerifiedOrganizer())
-                            <a href="{{ Auth::user()->hasPendingPermit() ? route('organizer.permit.status') : route('organizer.permit.create') }}"
-                            class="inline-flex items-center gap-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-6 py-3.5 text-base font-semibold text-white transition-all hover:shadow-lg hover:scale-105 shadow-md">
-                                <i class="bi bi-file-earmark-check text-lg"></i>
-                                Submit LGU Permit
                             </a>
                             @endif
                         @endauth
@@ -660,17 +654,11 @@
                             </p>
                             <div class="space-y-4">
                                 @auth
-                                    @if(Auth::user()->canCreateEvents())
+                                    @if(Auth::user()->isVerifiedOrganizer())
                                     <a href="{{ route('events.create') }}"
                                     class="inline-flex items-center gap-3 rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 px-8 py-4 text-lg font-semibold text-white transition-all hover:shadow-lg hover:scale-105 shadow-md">
                                         <i class="bi bi-plus-circle"></i>
                                         Create Your First Event
-                                    </a>
-                                    @elseif(Auth::user()->isVerifiedOrganizer())
-                                    <a href="{{ Auth::user()->hasPendingPermit() ? route('organizer.permit.status') : route('organizer.permit.create') }}"
-                                    class="inline-flex items-center gap-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-8 py-4 text-lg font-semibold text-white transition-all hover:shadow-lg hover:scale-105 shadow-md">
-                                        <i class="bi bi-file-earmark-check"></i>
-                                        Submit LGU Permit
                                     </a>
                                     @endif
                                 @endauth

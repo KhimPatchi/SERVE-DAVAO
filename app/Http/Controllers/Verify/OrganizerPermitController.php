@@ -41,41 +41,6 @@ class OrganizerPermitController extends Controller
         private NotificationService $notificationService
     ) {}
 
-    public function create()
-    {
-        $user = Auth::user();
-
-        if (!$user->isVerifiedOrganizer()) {
-            return redirect()->route('organizer.verification.create')
-                ->with('error', 'Please complete your identity verification first before submitting an LGU permit.');
-        }
-
-        $this->permitService->expireStalePermitsForUser($user);
-
-        if ($user->hasPermitExemption() || $user->hasValidVerifiedPermit()) {
-            return redirect()->route('organizer.permit.status')
-                ->with('info', 'Your account is already authorized to create events.');
-        }
-
-        if ($user->hasPendingPermit()) {
-            return redirect()->route('organizer.permit.status')
-                ->with('info', 'Your Davao City LGU permit submission is currently under review.');
-        }
-
-        $approvedVerification = $user->organizerVerification()
-            ->where('status', 'approved')
-            ->latest('id')
-            ->first();
-
-        $latestPermit = $user->organizerPermits()->latest('id')->first();
-
-        return view('organizer.permit', [
-            'approvedVerification'    => $approvedVerification,
-            'defaultOrganizationName' => $approvedVerification?->organization_name ?? '',
-            'latestPermit'            => $latestPermit,
-        ]);
-    }
-
     public function store(Request $request)
     {
         $user = Auth::user();
@@ -88,12 +53,12 @@ class OrganizerPermitController extends Controller
         $this->permitService->expireStalePermitsForUser($user);
 
         if ($user->hasPermitExemption() || $user->hasValidVerifiedPermit()) {
-            return redirect()->route('organizer.permit.status')
+            return redirect()->route('events.create')
                 ->with('info', 'Your account is already authorized to create events.');
         }
 
         if ($user->hasPendingPermit()) {
-            return redirect()->route('organizer.permit.status')
+            return redirect()->route('events.create')
                 ->with('info', 'You already have a permit submission pending review.');
         }
 
@@ -175,30 +140,8 @@ class OrganizerPermitController extends Controller
 
         $flashType = $finalStatus === OrganizerPermit::STATUS_VERIFIED ? 'success' : 'error';
 
-        return redirect()->route('organizer.permit.status')
+        return redirect()->route('events.create')
             ->with($flashType, $inspection['reason']);
-    }
-
-    public function status()
-    {
-        $user = Auth::user();
-
-        if (!$user->isVerifiedOrganizer()) {
-            return redirect()->route('organizer.verification.create')
-                ->with('error', 'Please complete your identity verification first.');
-        }
-
-        $this->permitService->expireStalePermitsForUser($user);
-
-        $permits      = $user->organizerPermits()->latest('id')->get();
-        $latestPermit = $permits->first();
-        $isExempt     = $user->hasPermitExemption();
-
-        return view('organizer.permit-status', [
-            'latestPermit' => $latestPermit,
-            'permits'      => $permits,
-            'isExempt'     => $isExempt,
-        ]);
     }
 
     public function document(OrganizerPermit $permit)

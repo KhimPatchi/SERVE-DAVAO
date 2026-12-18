@@ -440,7 +440,7 @@ class NotificationService
             $meta['type'],
             $meta['title'],
             $message,
-            route('organizer.permit.status'),
+            route('events.create'),
             [
                 'permit_id'       => $permit->id,
                 'status'          => $permit->status,

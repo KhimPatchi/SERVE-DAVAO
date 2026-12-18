@@ -31,7 +31,7 @@ class OrganizerVerificationController extends Controller
         if (Auth::user()->isVerifiedOrganizer()) {
             $message = Auth::user()->canCreateEvents()
                 ? 'You are already a verified organizer. You can now create events!'
-                : 'Your identity is verified. Next, submit your Davao City LGU permit to create events.';
+                : 'Your identity is verified. Click Create Event and submit your Davao City LGU permit there to publish events.';
 
             return redirect()->route('dashboard')
                              ->with('success', $message);
@@ -138,7 +138,7 @@ class OrganizerVerificationController extends Controller
             if ($isVerified) {
                 $message = Auth::user()->canCreateEvents()
                     ? '🎉 Your identity has been verified! You can now create events.'
-                    : '🎉 Your identity has been verified! Next, submit your Davao City LGU permit to unlock event creation.';
+                    : '🎉 Your identity has been verified! Click Create Event and submit your Davao City LGU permit there to unlock event publishing.';
 
                 return redirect()->route('organizer.verification.status')
                                  ->with('success', $message);

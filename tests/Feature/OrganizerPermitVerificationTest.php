@@ -65,7 +65,7 @@ function permitValidOcrText(
     return "REPUBLIC OF THE PHILIPPINES\n{$authority}\nMAYOR'S PERMIT\nPermit No: {$permitNumber}\nIssued to: {$orgName}\nDate Issued: {$issue}\nValid Until: {$expiry}";
 }
 
-it('1. allows grandfathered organizer (permit_exempt = true) to access events.create and store without a permit', function () {
+it('1. allows grandfathered organizer (permit_exempt = true) to see event form and store events without a permit', function () {
     EventFacade::fake([UserNotificationCreated::class]);
 
     $organizer = permitMakeIdVerifiedUser(['permit_exempt' => true]);
@@ -75,7 +75,9 @@ it('1. allows grandfathered organizer (permit_exempt = true) to access events.cr
 
     $this->actingAs($organizer)
         ->get(route('events.create'))
-        ->assertOk();
+        ->assertOk()
+        ->assertSee('name="title"', false)
+        ->assertDontSee('Step 1: Davao City LGU Permit');
 
     $this->actingAs($organizer)
         ->post(route('events.store'), permitValidEventPayload())
@@ -84,7 +86,7 @@ it('1. allows grandfathered organizer (permit_exempt = true) to access events.cr
     expect(Event::where('organizer_id', $organizer->id)->count())->toBe(1);
 });
 
-it('2. blocks new ID-verified organizer without valid permit from events.create and direct POST events.store', function () {
+it('2. renders inline permit panel on events.create and rejects direct POST events.store when ID-verified organizer lacks a valid permit', function () {
     $organizer = permitMakeIdVerifiedUser(['permit_exempt' => false]);
 
     expect($organizer->isVerifiedOrganizer())->toBeTrue();
@@ -92,18 +94,27 @@ it('2. blocks new ID-verified organizer without valid permit from events.create 
 
     $this->actingAs($organizer)
         ->get(route('events.create'))
-        ->assertRedirect(route('organizer.permit.create'))
-        ->assertSessionHas('error');
+        ->assertOk()
+        ->assertSee('Step 1: Davao City LGU Permit')
+        ->assertSee(route('events.permit.store'), false)
+        ->assertSee('name="permit_document"', false)
+        ->assertSee('name="ocr_text"', false)
+        ->assertSee('name="qr_payload"', false)
+        ->assertSee('id="scan-status"', false)
+        ->assertSee('tesseract.js', false)
+        ->assertSee('pdf.min.js', false)
+        ->assertSee('jsqr', false)
+        ->assertDontSee('name="title"', false);
 
     $this->actingAs($organizer)
         ->post(route('events.store'), permitValidEventPayload())
-        ->assertRedirect(route('organizer.permit.create'))
+        ->assertRedirect(route('events.create'))
         ->assertSessionHas('error');
 
     expect(Event::count())->toBe(0);
 });
 
-it('3. redirects ID-unverified user to organizer.verification.create on event creation and permit routes', function () {
+it('3. redirects ID-unverified user to organizer.verification.create on event creation and permit submission routes', function () {
     $volunteer = User::factory()->create();
 
     $this->actingAs($volunteer)
@@ -115,15 +126,7 @@ it('3. redirects ID-unverified user to organizer.verification.create on event cr
         ->assertRedirect(route('organizer.verification.create'));
 
     $this->actingAs($volunteer)
-        ->get(route('organizer.permit.create'))
-        ->assertRedirect(route('organizer.verification.create'));
-
-    $this->actingAs($volunteer)
-        ->post(route('organizer.permit.store'), [])
-        ->assertRedirect(route('organizer.verification.create'));
-
-    $this->actingAs($volunteer)
-        ->get(route('organizer.permit.status'))
+        ->post(route('events.permit.store'), [])
         ->assertRedirect(route('organizer.verification.create'));
 });
 
@@ -138,8 +141,9 @@ it('4. validates permit upload fields, rejects invalid/disguised/oversized files
 
     // Missing required fields
     $this->actingAs($organizer)
-        ->from(route('organizer.permit.create'))
-        ->post(route('organizer.permit.store'), [])
+        ->from(route('events.create'))
+        ->post(route('events.permit.store'), [])
+        ->assertRedirect(route('events.create'))
         ->assertSessionHasErrors([
             'organization_name',
             'permit_number',
@@ -151,8 +155,8 @@ it('4. validates permit upload fields, rejects invalid/disguised/oversized files
 
     // Wrong mime (.txt) & bad permit_number characters
     $this->actingAs($organizer)
-        ->from(route('organizer.permit.create'))
-        ->post(route('organizer.permit.store'), [
+        ->from(route('events.create'))
+        ->post(route('events.permit.store'), [
             'organization_name'      => 'Davao Care Foundation',
             'permit_number'          => 'INVALID PERMIT $$$',
             'issuing_authority'      => 'Office of the City Mayor',
@@ -169,8 +173,8 @@ it('4. validates permit upload fields, rejects invalid/disguised/oversized files
     );
 
     $this->actingAs($organizer)
-        ->from(route('organizer.permit.create'))
-        ->post(route('organizer.permit.store'), [
+        ->from(route('events.create'))
+        ->post(route('events.permit.store'), [
             'organization_name'      => 'Davao Care Foundation',
             'permit_number'          => 'BP-2026-00421',
             'issuing_authority'      => 'Office of the City Mayor',
@@ -182,8 +186,8 @@ it('4. validates permit upload fields, rejects invalid/disguised/oversized files
 
     // Oversized (>10MB)
     $this->actingAs($organizer)
-        ->from(route('organizer.permit.create'))
-        ->post(route('organizer.permit.store'), [
+        ->from(route('events.create'))
+        ->post(route('events.permit.store'), [
             'organization_name'      => 'Davao Care Foundation',
             'permit_number'          => 'BP-2026-00421',
             'issuing_authority'      => 'Office of the City Mayor',
@@ -193,10 +197,10 @@ it('4. validates permit upload fields, rejects invalid/disguised/oversized files
         ])
         ->assertSessionHasErrors('permit_document');
 
-    // Valid JPG stored on private local disk (never public)
+    // Valid JPG stored on private local disk (never public) and redirects to events.create
     $file = UploadedFile::fake()->image('permit.jpg', 600, 800);
     $this->actingAs($organizer)
-        ->post(route('organizer.permit.store'), [
+        ->post(route('events.permit.store'), [
             'organization_name'      => 'Davao Care Foundation',
             'permit_number'          => 'BP-2026-00421',
             'issuing_authority'      => 'Office of the City Mayor - Davao City',
@@ -206,7 +210,7 @@ it('4. validates permit upload fields, rejects invalid/disguised/oversized files
             'ocr_text'               => permitValidOcrText('Davao Care Foundation', 'BP-2026-00421', 'Office of the City Mayor - Davao City', Carbon::parse($issue, $tz), Carbon::parse($expiry, $tz)),
             'qr_payload'             => 'https://permits.davaocity.gov.ph/verify/BP-2026-00421',
         ])
-        ->assertRedirect(route('organizer.permit.status'));
+        ->assertRedirect(route('events.create'));
 
     $permit = OrganizerPermit::first();
     expect($permit)->not->toBeNull();
@@ -326,7 +330,7 @@ it('5. evaluates all automatic permit verification checks accurately', function 
     expect($resExpired['checks']['date_valid']['is_past_expiration'])->toBeTrue();
 });
 
-it('6. prevents duplicate submissions while pending/under_review and allows resubmission after rejection/resubmission_required/expired keeping history', function () {
+it('6. prevents duplicate submissions while pending/under_review and allows inline resubmission on events.create keeping history', function () {
     EventFacade::fake([UserNotificationCreated::class]);
     Storage::fake('local');
 
@@ -335,7 +339,7 @@ it('6. prevents duplicate submissions while pending/under_review and allows resu
     $issue     = Carbon::today($tz)->subDays(5)->toDateString();
     $expiry    = Carbon::today($tz)->addMonths(6)->toDateString();
 
-    // Active pending submission blocks create & store
+    // Active pending submission hides both upload form and event form on events.create and blocks duplicate POST
     $pending = OrganizerPermit::create([
         'user_id'                => $organizer->id,
         'organization_name'      => 'Davao Care Foundation',
@@ -349,11 +353,15 @@ it('6. prevents duplicate submissions while pending/under_review and allows resu
     ]);
 
     $this->actingAs($organizer)
-        ->get(route('organizer.permit.create'))
-        ->assertRedirect(route('organizer.permit.status'));
+        ->get(route('events.create'))
+        ->assertOk()
+        ->assertSee('Pending')
+        ->assertSee('BP-2026-0001')
+        ->assertDontSee('name="permit_document"', false)
+        ->assertDontSee('name="title"', false);
 
     $this->actingAs($organizer)
-        ->post(route('organizer.permit.store'), [
+        ->post(route('events.permit.store'), [
             'organization_name'      => 'Davao Care Foundation',
             'permit_number'          => 'BP-2026-0002',
             'issuing_authority'      => 'City Mayor',
@@ -361,25 +369,38 @@ it('6. prevents duplicate submissions while pending/under_review and allows resu
             'permit_expiration_date' => $expiry,
             'permit_document'        => UploadedFile::fake()->image('p2.jpg'),
         ])
-        ->assertRedirect(route('organizer.permit.status'));
+        ->assertRedirect(route('events.create'))
+        ->assertSessionHas('info');
 
     expect(OrganizerPermit::where('user_id', $organizer->id)->count())->toBe(1);
 
-    // under_review also blocks duplicate submission
+    // under_review also blocks duplicate submission and hides upload/event forms
     $pending->update(['status' => OrganizerPermit::STATUS_UNDER_REVIEW]);
     $this->actingAs($organizer)
-        ->get(route('organizer.permit.create'))
-        ->assertRedirect(route('organizer.permit.status'));
+        ->get(route('events.create'))
+        ->assertOk()
+        ->assertSee('Under Review')
+        ->assertDontSee('name="permit_document"', false)
+        ->assertDontSee('name="title"', false);
 
-    // resubmission_required allows new submission and keeps history
-    $pending->update(['status' => OrganizerPermit::STATUS_RESUBMISSION_REQUIRED]);
+    // resubmission_required shows status, reason, and Submit New Permit form inline on events.create
+    $pending->update([
+        'status'        => OrganizerPermit::STATUS_RESUBMISSION_REQUIRED,
+        'status_reason' => 'QR code was unreadable on your previous upload.',
+    ]);
 
     $this->actingAs($organizer)
-        ->get(route('organizer.permit.create'))
-        ->assertOk();
+        ->get(route('events.create'))
+        ->assertOk()
+        ->assertSee('Resubmission Required')
+        ->assertSee('QR code was unreadable on your previous upload.')
+        ->assertSee('Submit New Permit')
+        ->assertSee(route('organizer.permit.document', $pending), false)
+        ->assertSee('name="permit_document"', false)
+        ->assertDontSee('name="title"', false);
 
     $this->actingAs($organizer)
-        ->post(route('organizer.permit.store'), [
+        ->post(route('events.permit.store'), [
             'organization_name'      => 'Davao Care Foundation',
             'permit_number'          => 'BP-2026-00421',
             'issuing_authority'      => 'Office of the City Mayor - Davao City',
@@ -389,14 +410,22 @@ it('6. prevents duplicate submissions while pending/under_review and allows resu
             'ocr_text'               => permitValidOcrText('Davao Care Foundation', 'BP-2026-00421', 'Office of the City Mayor - Davao City', Carbon::parse($issue, $tz), Carbon::parse($expiry, $tz)),
             'qr_payload'             => 'https://davaocity.gov.ph/verify/BP-2026-00421',
         ])
-        ->assertRedirect(route('organizer.permit.status'));
+        ->assertRedirect(route('events.create'))
+        ->assertSessionHas('success');
 
     expect(OrganizerPermit::where('user_id', $organizer->id)->count())->toBe(2);
     expect($pending->fresh()->status)->toBe(OrganizerPermit::STATUS_RESUBMISSION_REQUIRED);
     expect($organizer->fresh()->latestPermit->status)->toBe(OrganizerPermit::STATUS_VERIFIED);
+
+    // Now events.create shows the normal event creation form
+    $this->actingAs($organizer)
+        ->get(route('events.create'))
+        ->assertOk()
+        ->assertSee('name="title"', false)
+        ->assertDontSee('Step 1: Davao City LGU Permit');
 });
 
-it('7. lazily expires a verified permit past expiration date, blocks new event creation, and keeps existing events editable', function () {
+it('7. lazily expires a verified permit past expiration date, renders expired permit panel on events.create, blocks events.store, and keeps existing events editable', function () {
     EventFacade::fake([UserNotificationCreated::class]);
 
     $organizer = permitMakeIdVerifiedUser(['permit_exempt' => false]);
@@ -430,28 +459,29 @@ it('7. lazily expires a verified permit past expiration date, blocks new event c
 
     expect($organizer->canCreateEvents())->toBeFalse();
 
-    // New event creation blocked; triggers lazy expiry + expired notification
+    // Visiting events.create lazily expires the permit and shows Expired + Submit New Permit inline
     $this->actingAs($organizer)
         ->get(route('events.create'))
-        ->assertRedirect(route('organizer.permit.create'));
+        ->assertOk()
+        ->assertSee('Expired')
+        ->assertSee('Submit New Permit')
+        ->assertDontSee('name="title"', false);
 
+    // Direct POST events.store blocked
     $this->actingAs($organizer)
         ->post(route('events.store'), permitValidEventPayload())
-        ->assertRedirect(route('organizer.permit.create'));
+        ->assertRedirect(route('events.create'))
+        ->assertSessionHas('error');
 
     expect($permit->fresh()->status)->toBe(OrganizerPermit::STATUS_EXPIRED);
     expect($permit->fresh()->expired_at)->not->toBeNull();
     expect(Event::where('organizer_id', $organizer->id)->count())->toBe(1);
 
-    // Deduplicated expired notification sent once
+    // Deduplicated expired notification points to events.create
+    $expiredNotif = UserNotification::where('user_id', $organizer->id)->where('type', 'permit_expired')->first();
+    expect($expiredNotif)->not->toBeNull();
+    expect($expiredNotif->url)->toBe(route('events.create'));
     expect(UserNotification::where('user_id', $organizer->id)->where('type', 'permit_expired')->count())->toBe(1);
-
-    // Status view shows Expired and Submit New Permit
-    $this->actingAs($organizer)
-        ->get(route('organizer.permit.status'))
-        ->assertOk()
-        ->assertSee('Expired')
-        ->assertSee('Submit New Permit');
 
     // Editing existing event still allowed
     $this->actingAs($organizer)
@@ -474,7 +504,7 @@ it('7. lazily expires a verified permit past expiration date, blocks new event c
     expect($existingEvent->fresh()->title)->toBe('Updated Existing Cleanup Event');
 });
 
-it('8. allows organizer with verified valid permit to create and store events and sends verified notification', function () {
+it('8. transitions events.create to normal event form after permit verification and sends notification linking to events.create', function () {
     EventFacade::fake([UserNotificationCreated::class]);
     Storage::fake('local');
 
@@ -483,7 +513,7 @@ it('8. allows organizer with verified valid permit to create and store events an
     $tz        = config('app.timezone');
 
     $this->actingAs($organizer)
-        ->post(route('organizer.permit.store'), [
+        ->post(route('events.permit.store'), [
             'organization_name'      => 'Davao Care Foundation',
             'permit_number'          => 'BP-2026-00421',
             'issuing_authority'      => 'Office of the City Mayor - Davao City',
@@ -493,19 +523,23 @@ it('8. allows organizer with verified valid permit to create and store events an
             'ocr_text'               => permitValidOcrText('Davao Care Foundation', 'BP-2026-00421', 'Office of the City Mayor - Davao City', Carbon::today($tz)->subDays(5), Carbon::today($tz)->addMonths(6)),
             'qr_payload'             => 'https://davaocity.gov.ph/verify/BP-2026-00421',
         ])
-        ->assertRedirect(route('organizer.permit.status'))
+        ->assertRedirect(route('events.create'))
         ->assertSessionHas('success');
 
     $notif = UserNotification::where('user_id', $organizer->id)->where('type', 'permit_verified')->first();
     expect($notif)->not->toBeNull();
     expect($notif->title)->toBe('Permit Verified');
-    expect($notif->url)->toBe(route('organizer.permit.status'));
+    expect($notif->url)->toBe(route('events.create'));
 
     expect($organizer->fresh()->canCreateEvents())->toBeTrue();
 
+    // Verified permit organizer sees the normal event form, not the permit panel
     $this->actingAs($organizer)
         ->get(route('events.create'))
-        ->assertOk();
+        ->assertOk()
+        ->assertSee('name="title"', false)
+        ->assertSee(route('events.store'), false)
+        ->assertDontSee('Step 1: Davao City LGU Permit');
 
     $this->actingAs($organizer)
         ->post(route('events.store'), permitValidEventPayload())
@@ -546,67 +580,56 @@ it('9. restricts permit document downloads to the owning organizer', function ()
         ->assertForbidden();
 });
 
-it('10. renders permit form inputs and scanner hooks and switches create buttons based on canCreateEvents', function () {
+it('10. removes standalone permit links from sidebar and always points Create Event CTAs to events.create', function () {
     $organizerNoPermit = permitMakeIdVerifiedUser(['permit_exempt' => false]);
 
-    $this->actingAs($organizerNoPermit)
-        ->get(route('organizer.permit.create'))
-        ->assertOk()
-        ->assertSee('name="organization_name"', false)
-        ->assertSee('name="permit_number"', false)
-        ->assertSee('name="issuing_authority"', false)
-        ->assertSee('name="permit_issue_date"', false)
-        ->assertSee('name="permit_expiration_date"', false)
-        ->assertSee('name="permit_document"', false)
-        ->assertSee('name="ocr_text"', false)
-        ->assertSee('name="qr_payload"', false)
-        ->assertSee('id="scan-status"', false)
-        ->assertSee('tesseract.js', false)
-        ->assertSee('pdf.min.js', false)
-        ->assertSee('jsqr', false);
-
-    // Without valid permit: shows Submit LGU Permit instead of Create Event
+    // Dashboard sidebar has no LGU Permit link; quick actions point to events.create without Submit LGU Permit
     $this->actingAs($organizerNoPermit)
         ->get(route('dashboard'))
         ->assertOk()
-        ->assertSee('Submit LGU Permit')
-        ->assertDontSee(route('events.create'), false);
+        ->assertSee(route('events.create'), false)
+        ->assertSee('Create Event')
+        ->assertSee('Organize Events')
+        ->assertDontSee('LGU Permit')
+        ->assertDontSee('Submit LGU Permit')
+        ->assertDontSee('/organizer/permit"');
 
+    // Organized Events page always shows Create Event -> events.create (top bar + empty state)
+    $this->actingAs($organizerNoPermit)
+        ->get(route('volunteers.organized-events'))
+        ->assertOk()
+        ->assertSee(route('events.create'), false)
+        ->assertSee('Create Event')
+        ->assertDontSee('Submit LGU Permit')
+        ->assertDontSee('LGU Permit');
+
+    // Events Index page always shows Create Event -> events.create
     $this->actingAs($organizerNoPermit)
         ->get(route('events.index'))
         ->assertOk()
-        ->assertSee('Submit LGU Permit')
-        ->assertDontSee(route('events.create'), false);
+        ->assertSee(route('events.create'), false)
+        ->assertSee('Create Event')
+        ->assertDontSee('Submit LGU Permit');
 
-    $this->actingAs($organizerNoPermit)
-        ->get(route('volunteers.organized-events'))
-        ->assertOk()
-        ->assertSee('Submit LGU Permit')
-        ->assertDontSee(route('events.create'), false);
-
+    // Verification Status page always shows Create Your First Event -> events.create
     $this->actingAs($organizerNoPermit)
         ->get(route('organizer.verification.status'))
         ->assertOk()
-        ->assertSee('Submit LGU Permit')
-        ->assertDontSee(route('events.create'), false);
+        ->assertSee(route('events.create'), false)
+        ->assertSee('Create Your First Event')
+        ->assertDontSee('Submit LGU Permit');
 
-    // With permit exemption (or valid permit): shows Create Event
+    // Grandfathered organizer also sees Create Event and gets the event form on events.create
     $grandfathered = permitMakeIdVerifiedUser(['permit_exempt' => true]);
 
     $this->actingAs($grandfathered)
-        ->get(route('dashboard'))
+        ->get(route('events.create'))
         ->assertOk()
-        ->assertSee(route('events.create'), false)
-        ->assertSee('Create Event');
-
-    $this->actingAs($grandfathered)
-        ->get(route('volunteers.organized-events'))
-        ->assertOk()
-        ->assertSee(route('events.create'), false)
-        ->assertSee('Create Event');
+        ->assertSee('name="title"', false)
+        ->assertDontSee('Step 1: Davao City LGU Permit');
 });
 
-it('11. marks unreadable, non-permit, or corrupt documents as rejected with notification while allowing resubmission', function () {
+it('11. marks unreadable, non-permit, or corrupt documents as rejected inline on events.create with notification while allowing resubmission', function () {
     EventFacade::fake([UserNotificationCreated::class]);
     Storage::fake('local');
 
@@ -664,9 +687,9 @@ it('11. marks unreadable, non-permit, or corrupt documents as rejected with noti
     expect($resCorrupt['ocr_data']['file_signature_ok'])->toBeFalse();
     $corruptPermit->delete();
 
-    // Unreadable / non-permit document uploaded via HTTP (valid PNG image, no readable OCR text) -> rejected + permit_rejected notification
+    // Unreadable / non-permit document uploaded via HTTP -> redirects events.create + permit_rejected notification
     $this->actingAs($organizer)
-        ->post(route('organizer.permit.store'), [
+        ->post(route('events.permit.store'), [
             'organization_name'      => 'Davao Care Foundation',
             'permit_number'          => 'BP-2026-00421',
             'issuing_authority'      => 'Office of the City Mayor - Davao City',
@@ -676,7 +699,7 @@ it('11. marks unreadable, non-permit, or corrupt documents as rejected with noti
             'ocr_text'               => '',
             'qr_payload'             => '',
         ])
-        ->assertRedirect(route('organizer.permit.status'))
+        ->assertRedirect(route('events.create'))
         ->assertSessionHas('error');
 
     $storedPermit = $organizer->fresh()->latestPermit;
@@ -687,9 +710,14 @@ it('11. marks unreadable, non-permit, or corrupt documents as rejected with noti
     $notif = UserNotification::where('user_id', $organizer->id)->where('type', 'permit_rejected')->first();
     expect($notif)->not->toBeNull();
     expect($notif->title)->toBe('Permit Rejected');
+    expect($notif->url)->toBe(route('events.create'));
 
-    // Organizer can still resubmit after rejection
+    // Organizer sees Rejected status and Submit New Permit form inline on events.create
     $this->actingAs($organizer)
-        ->get(route('organizer.permit.create'))
-        ->assertOk();
+        ->get(route('events.create'))
+        ->assertOk()
+        ->assertSee('Rejected')
+        ->assertSee('Submit New Permit')
+        ->assertSee('name="permit_document"', false)
+        ->assertDontSee('name="title"', false);
 });

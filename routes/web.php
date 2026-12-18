@@ -95,15 +95,13 @@ Route::middleware(['auth', 'verified', 'prevent-back-history'])->group(function 
         Route::post('/verification', [OrganizerVerificationController::class, 'store'])->name('verification.store');
         Route::get('/verification/status', [OrganizerVerificationController::class, 'status'])->name('verification.status');
 
-        Route::get('/permit', [OrganizerPermitController::class, 'create'])->name('permit.create');
-        Route::post('/permit', [OrganizerPermitController::class, 'store'])->name('permit.store');
-        Route::get('/permit/status', [OrganizerPermitController::class, 'status'])->name('permit.status');
         Route::get('/permit/{permit}/document', [OrganizerPermitController::class, 'document'])->name('permit.document');
     });
     
     // ALL EVENT ROUTES - PROTECTED
     Route::get('/events', [EventController::class, 'index'])->name('events.index');
     Route::get('/events/create', [EventController::class, 'create'])->name('events.create');
+    Route::post('/events/permit', [OrganizerPermitController::class, 'store'])->name('events.permit.store');
     Route::post('/events', [EventController::class, 'store'])->name('events.store');
     Route::get('/events/{event}', [EventController::class, 'show'])->name('events.show');
     Route::get('/events/{event}/edit', [EventController::class, 'edit'])->name('events.edit');

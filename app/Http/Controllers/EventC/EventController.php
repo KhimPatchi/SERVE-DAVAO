@@ -151,45 +151,48 @@ class EventController extends Controller
         // Store previous URL for back navigation
         $this->storePreviousUrl();
         
+        $user = Auth::user();
+
         // Only verified organizers can create events
-        if (!Auth::user()->isVerifiedOrganizer()) {
+        if (!$user->isVerifiedOrganizer()) {
             // FIX: Changed from 'organizer.verify' to 'organizer.verification.create'
             return redirect()->route('organizer.verification.create')
                              ->with('error', 'You need to be a verified organizer to create events. Please apply to become an organizer first.');
         }
 
-        $this->permitService->expireStalePermitsForUser(Auth::user());
+        $this->permitService->expireStalePermitsForUser($user);
 
-        if (!Auth::user()->canCreateEvents()) {
-            if (Auth::user()->hasPendingPermit()) {
-                return redirect()->route('organizer.permit.status')
-                                 ->with('info', 'Your Davao City LGU permit is currently under review.');
-            }
+        $needsPermit = !$user->canCreateEvents();
+        $approvedVerification = $user->organizerVerification()
+            ->where('status', 'approved')
+            ->latest('id')
+            ->first();
+        $permits      = $user->organizerPermits()->latest('id')->get();
+        $latestPermit = $permits->first();
 
-            return redirect()->route('organizer.permit.create')
-                             ->with('error', 'You need a verified, valid Davao City LGU permit to create events.');
-        }
-
-        return view('events.create');
+        return view('events.create', [
+            'needsPermit'             => $needsPermit,
+            'approvedVerification'    => $approvedVerification,
+            'defaultOrganizationName' => $approvedVerification?->organization_name ?? '',
+            'latestPermit'            => $latestPermit,
+            'permits'                 => $permits,
+        ]);
     }
 
     public function store(EventRequest $request)
     {
+        $user = Auth::user();
+
         // Only verified organizers can create events
-        if (!Auth::user()->isVerifiedOrganizer()) {
+        if (!$user->isVerifiedOrganizer()) {
             return redirect()->route('organizer.verification.create')
                              ->with('error', 'You need to be a verified organizer to create events.');
         }
 
-        $this->permitService->expireStalePermitsForUser(Auth::user());
+        $this->permitService->expireStalePermitsForUser($user);
 
-        if (!Auth::user()->canCreateEvents()) {
-            if (Auth::user()->hasPendingPermit()) {
-                return redirect()->route('organizer.permit.status')
-                                 ->with('info', 'Your Davao City LGU permit is currently under review.');
-            }
-
-            return redirect()->route('organizer.permit.create')
+        if (!$user->canCreateEvents()) {
+            return redirect()->route('events.create')
                              ->with('error', 'You need a verified, valid Davao City LGU permit to create events.');
         }
 

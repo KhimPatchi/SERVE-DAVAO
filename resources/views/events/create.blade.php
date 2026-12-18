@@ -84,10 +84,27 @@
                 </button>
             </div>
         @endif
+
+        @if(session('info'))
+            <div class="bg-blue-50 border-l-4 border-blue-500 p-4 rounded-r-xl shadow-sm flex items-center justify-between animate-fade-in-down">
+                <div class="flex items-center">
+                    <div class="flex-shrink-0">
+                        <i class="bi bi-info-circle-fill text-blue-500 text-xl"></i>
+                    </div>
+                    <div class="ml-3">
+                        <p class="text-sm text-blue-700 font-bold">{{ session('info') }}</p>
+                    </div>
+                </div>
+                <button type="button" onclick="this.parentElement.remove()" class="text-blue-400 hover:text-blue-600 transition-colors">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+        @endif
     </div>
 
     <!-- Main Content -->
     <div class="max-w-5xl mx-auto">
+        @if(!($needsPermit ?? false))
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
             
             <!-- Left Column: Form -->
@@ -412,9 +429,13 @@
                 </div>
             </div>
         </div>
+        @else
+            @include('events.partials.permit-step')
+        @endif
     </div>
 </div>
 
+@if(!($needsPermit ?? false))
 <script>
 // Format file size
 function formatFileSize(bytes) {
@@ -725,5 +746,6 @@ document.getElementById('end_time')?.addEventListener('change', validateEndTime)
 })();
 </script>
 @endpush
+@endif
 
 @endsection
