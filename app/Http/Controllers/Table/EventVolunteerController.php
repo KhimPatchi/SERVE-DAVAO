@@ -97,10 +97,13 @@ class EventVolunteerController extends Controller
 
             if ($existing) {
                 $existing->update([
-                    'status'              => 'registered',
-                    'cancellation_reason' => null,
-                    'hours_volunteered'   => 0,
-                    'check_in_time'       => null,
+                    'status'                 => 'registered',
+                    'cancellation_reason'    => null,
+                    'withdrawal_cause'       => null,
+                    'withdrawn_at'           => null,
+                    'withdrawn_by_update_id' => null,
+                    'hours_volunteered'      => 0,
+                    'check_in_time'          => null,
                 ]);
             } else {
                 EventVolunteer::create([
@@ -159,8 +162,11 @@ class EventVolunteerController extends Controller
             $reason = trim($validated['reason']);
 
             $registration->update([
-                'status'              => 'cancelled',
-                'cancellation_reason' => $reason,
+                'status'                 => 'cancelled',
+                'cancellation_reason'    => $reason,
+                'withdrawal_cause'       => null,
+                'withdrawn_at'           => null,
+                'withdrawn_by_update_id' => null,
             ]);
 
             $event->decrement('current_volunteers');

@@ -140,6 +140,7 @@ it('hides the preference modal on profile pages, for verified organizers, and fo
         'phone'                        => '09171234567',
         'address'                      => 'Davao City',
         'status'                       => 'approved',
+        'permit_exempt'                => true,
         'approved_at'                  => now(),
     ]);
 

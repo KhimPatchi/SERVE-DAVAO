@@ -276,6 +276,16 @@
                             <p class="text-emerald-100 text-xs opacity-90 font-medium">Host a new activity</p>
                         </div>
                     </a>
+                @elseif(auth()->user()->isVerifiedOrganizer())
+                    <a href="{{ auth()->user()->hasPendingPermit() ? route('organizer.permit.status') : route('organizer.permit.create') }}" class="flex items-center p-4 bg-blue-600 text-white rounded-2xl hover:bg-blue-700 hover:shadow-lg hover:shadow-blue-200 hover:-translate-y-1 transition-all duration-300 group w-full text-left">
+                        <div class="p-3 bg-white/20 rounded-xl mr-4 group-hover:scale-110 transition-transform">
+                            <i class="bi bi-file-earmark-check text-xl"></i>
+                        </div>
+                        <div>
+                            <p class="font-bold">Submit LGU Permit</p>
+                            <p class="text-blue-100 text-xs opacity-90 font-medium">Required to create events</p>
+                        </div>
+                    </a>
                 @elseif(!auth()->user()->isVerifiedOrganizer() && !auth()->user()->hasPendingVerification())
                      <a href="{{ route('organizer.verification.create') }}" class="flex items-center p-4 bg-gray-900 text-white rounded-2xl hover:bg-black hover:shadow-lg hover:-translate-y-1 transition-all duration-300 group w-full text-left">
                         <div class="p-3 bg-white/20 rounded-xl mr-4 group-hover:scale-110 transition-transform">

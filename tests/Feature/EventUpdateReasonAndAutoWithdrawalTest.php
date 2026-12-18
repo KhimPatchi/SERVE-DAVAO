@@ -31,6 +31,7 @@ function euMakeOrganizer(array $attrs = []): User
         'phone'                        => '09171234567',
         'address'                      => 'Davao City',
         'status'                       => 'approved',
+        'permit_exempt'                => true,
         'approved_at'                  => now(),
     ]);
 
@@ -514,4 +515,87 @@ it('8. never withdraws volunteers on non-date field changes even when available_
         ->toContain('Sta. Ana Wharf, Davao City')
         ->toContain('Moved meeting spot to wharf entrance');
     expect(UserNotification::where('type', 'event_auto_withdrawn')->count())->toBe(0);
+});
+
+it('9. clears withdrawal fields on rejoin and manual leave and hides auto-withdrawn badge on roster', function () {
+    EventFacade::fake([MessageSent::class, UserNotificationCreated::class]);
+
+    $tz      = config('app.timezone');
+    $oldDate = Carbon::now($tz)->addDays(5)->setTime(9, 0, 0);
+    $newDate = Carbon::now($tz)->addDays(8)->setTime(9, 0, 0);
+
+    $organizer = euMakeOrganizer();
+    $volunteer = User::factory()->create([
+        'name'            => 'Rejoin Tester',
+        'available_dates' => [$oldDate->toDateString()],
+    ]);
+
+    $event = euMakeEvent($organizer, [
+        'date'               => $oldDate,
+        'end_time'           => $oldDate->copy()->setTime(12, 0, 0),
+        'current_volunteers' => 1,
+    ]);
+
+    $registration = EventVolunteer::create([
+        'event_id'     => $event->id,
+        'volunteer_id' => $volunteer->id,
+        'status'       => 'registered',
+    ]);
+
+    // Step 1: Date change triggers auto-withdrawal
+    $this->actingAs($organizer)
+        ->put(route('events.update', $event), euUpdatePayload($event, [
+            'date'   => $newDate->format('Y-m-d'),
+            'reason' => 'Venue maintenance',
+        ]))
+        ->assertRedirect(route('events.show', $event));
+
+    $registration->refresh();
+    expect($registration->status)->toBe('cancelled');
+    expect($registration->withdrawal_cause)->toBe(EventVolunteer::WITHDRAWAL_AVAILABILITY_MISMATCH);
+    expect($registration->withdrawn_at)->not->toBeNull();
+    expect($registration->withdrawn_by_update_id)->not->toBeNull();
+    expect($registration->isAutoWithdrawn())->toBeTrue();
+
+    // Step 2: Volunteer updates availability and rejoins -> stale withdrawal fields cleared
+    $volunteer->update(['available_dates' => [$newDate->toDateString()]]);
+
+    $this->actingAs($volunteer)
+        ->post(route('events.join', $event))
+        ->assertSessionHas('success');
+
+    $registration->refresh();
+    expect($registration->status)->toBe('registered');
+    expect($registration->cancellation_reason)->toBeNull();
+    expect($registration->withdrawal_cause)->toBeNull();
+    expect($registration->withdrawn_at)->toBeNull();
+    expect($registration->withdrawn_by_update_id)->toBeNull();
+    expect($registration->isAutoWithdrawn())->toBeFalse();
+
+    // Even if withdrawal_cause were still populated on a non-cancelled row, isAutoWithdrawn() must be false
+    $registration->withdrawal_cause = EventVolunteer::WITHDRAWAL_AVAILABILITY_MISMATCH;
+    expect($registration->isAutoWithdrawn())->toBeFalse();
+    $registration->withdrawal_cause = null;
+
+    // Step 3: Volunteer manually leaves -> manual reason shown and NO auto-withdrawn badge on roster
+    $this->actingAs($volunteer)
+        ->delete(route('events.leave', $event), [
+            'reason' => 'Personal family commitment',
+        ])
+        ->assertSessionHas('success');
+
+    $registration->refresh();
+    expect($registration->status)->toBe('cancelled');
+    expect($registration->cancellation_reason)->toBe('Personal family commitment');
+    expect($registration->withdrawal_cause)->toBeNull();
+    expect($registration->withdrawn_at)->toBeNull();
+    expect($registration->withdrawn_by_update_id)->toBeNull();
+    expect($registration->isAutoWithdrawn())->toBeFalse();
+
+    $this->actingAs($organizer)
+        ->get(route('volunteers.event-volunteers', $event))
+        ->assertOk()
+        ->assertSee('Rejoin Tester')
+        ->assertSee('Personal family commitment')
+        ->assertDontSee('Auto-withdrawn (availability mismatch)');
 });

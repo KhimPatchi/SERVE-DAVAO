@@ -31,6 +31,7 @@ class OrganizerVerification extends Model
         'verification_data',
         'verified_at',
         'liveness_score',
+        'permit_exempt',
     ];
 
     protected $casts = [
@@ -38,6 +39,7 @@ class OrganizerVerification extends Model
         'rejected_at' => 'datetime',
         'verified_at' => 'datetime',
         'verification_data' => 'array', // Cast JSON to array
+        'permit_exempt' => 'boolean',
     ];
 
     protected $appends = ['document_url', 'selfie_url'];

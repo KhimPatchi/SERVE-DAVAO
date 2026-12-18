@@ -29,8 +29,12 @@ class OrganizerVerificationController extends Controller
 
         // Check if user is already verified
         if (Auth::user()->isVerifiedOrganizer()) {
+            $message = Auth::user()->canCreateEvents()
+                ? 'You are already a verified organizer. You can now create events!'
+                : 'Your identity is verified. Next, submit your Davao City LGU permit to create events.';
+
             return redirect()->route('dashboard')
-                             ->with('success', 'You are already a verified organizer. You can now create events!');
+                             ->with('success', $message);
         }
 
         // Check if user has rejected verification
@@ -132,8 +136,12 @@ class OrganizerVerificationController extends Controller
 
             // ── Step 6: Redirect based on result ───────────────────────────────
             if ($isVerified) {
+                $message = Auth::user()->canCreateEvents()
+                    ? '🎉 Your identity has been verified! You can now create events.'
+                    : '🎉 Your identity has been verified! Next, submit your Davao City LGU permit to unlock event creation.';
+
                 return redirect()->route('organizer.verification.status')
-                                 ->with('success', '🎉 Your identity has been verified! You can now create events.');
+                                 ->with('success', $message);
             } else {
                 return redirect()->route('organizer.verification.status')
                                  ->with('error', $rejectionReason . ' Please try again.');

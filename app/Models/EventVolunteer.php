@@ -74,7 +74,8 @@ class EventVolunteer extends Model
 
     public function isAutoWithdrawn(): bool
     {
-        return $this->withdrawal_cause === self::WITHDRAWAL_AVAILABILITY_MISMATCH;
+        return $this->status === 'cancelled'
+            && $this->withdrawal_cause === self::WITHDRAWAL_AVAILABILITY_MISMATCH;
     }
 
     // ─── Scopes ─────────────────────────────────────────────────────────────

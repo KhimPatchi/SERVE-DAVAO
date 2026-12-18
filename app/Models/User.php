@@ -91,6 +91,16 @@ class User extends Authenticatable
         return $this->hasOne(OrganizerVerification::class);
     }
 
+    public function organizerPermits()
+    {
+        return $this->hasMany(OrganizerPermit::class);
+    }
+
+    public function latestPermit()
+    {
+        return $this->hasOne(OrganizerPermit::class)->latestOfMany();
+    }
+
     // CLEAN ROLE SYSTEM - ONLY 2 ROLES: Organizer (verified) and Volunteer
     // No admin role needed - verification is automated
     public function isAdmin(): bool
@@ -119,9 +129,38 @@ class User extends Authenticatable
         return $this->organizerVerification()->where('status', 'rejected')->exists();
     }
 
+    public function hasPermitExemption(): bool
+    {
+        return $this->organizerVerification()
+            ->where('status', 'approved')
+            ->where('permit_exempt', true)
+            ->exists();
+    }
+
+    public function hasValidVerifiedPermit(): bool
+    {
+        $today = Carbon::today(config('app.timezone'))->toDateString();
+
+        return $this->organizerPermits()
+            ->where('status', OrganizerPermit::STATUS_VERIFIED)
+            ->whereDate('permit_expiration_date', '>=', $today)
+            ->exists();
+    }
+
+    public function hasPendingPermit(): bool
+    {
+        return $this->organizerPermits()
+            ->whereIn('status', [
+                OrganizerPermit::STATUS_PENDING,
+                OrganizerPermit::STATUS_UNDER_REVIEW,
+            ])
+            ->exists();
+    }
+
     public function canCreateEvents(): bool
     {
-        return $this->isVerifiedOrganizer();
+        return $this->isVerifiedOrganizer()
+            && ($this->hasPermitExemption() || $this->hasValidVerifiedPermit());
     }
 
     public function needsOnboarding(): bool

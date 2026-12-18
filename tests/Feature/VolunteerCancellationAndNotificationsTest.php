@@ -31,6 +31,7 @@ function makeVerifiedOrganizer(array $attrs = []): User
         'phone'                        => '09171234567',
         'address'                      => 'Davao City',
         'status'                       => 'approved',
+        'permit_exempt'                => true,
         'approved_at'                  => now(),
     ]);
 

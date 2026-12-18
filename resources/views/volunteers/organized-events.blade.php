@@ -35,11 +35,19 @@
       </form>
       
       <!-- Create Button -->
-      <a href="{{ route('events.create') }}" 
-         class="inline-flex items-center gap-2 px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg transition-all shadow-sm hover:shadow-md">
-        <i class="bi bi-plus-lg"></i>
-        <span>Create Event</span>
-      </a>
+      @if(Auth::user()->canCreateEvents())
+        <a href="{{ route('events.create') }}" 
+           class="inline-flex items-center gap-2 px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg transition-all shadow-sm hover:shadow-md">
+          <i class="bi bi-plus-lg"></i>
+          <span>Create Event</span>
+        </a>
+      @else
+        <a href="{{ Auth::user()->hasPendingPermit() ? route('organizer.permit.status') : route('organizer.permit.create') }}" 
+           class="inline-flex items-center gap-2 px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition-all shadow-sm hover:shadow-md">
+          <i class="bi bi-file-earmark-check"></i>
+          <span>Submit LGU Permit</span>
+        </a>
+      @endif
     </div>
   </div>
 
@@ -213,11 +221,19 @@
             Create your first event to start organizing volunteers
           @endif
         </p>
-        <a href="{{ route('events.create') }}" 
-           class="inline-flex items-center gap-2 px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg transition-all shadow-sm hover:shadow-md">
-          <i class="bi bi-plus-lg"></i>
-          <span>Create Event</span>
-        </a>
+        @if(Auth::user()->canCreateEvents())
+          <a href="{{ route('events.create') }}" 
+             class="inline-flex items-center gap-2 px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg transition-all shadow-sm hover:shadow-md">
+            <i class="bi bi-plus-lg"></i>
+            <span>Create Event</span>
+          </a>
+        @else
+          <a href="{{ Auth::user()->hasPendingPermit() ? route('organizer.permit.status') : route('organizer.permit.create') }}" 
+             class="inline-flex items-center gap-2 px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition-all shadow-sm hover:shadow-md">
+            <i class="bi bi-file-earmark-check"></i>
+            <span>Submit LGU Permit</span>
+          </a>
+        @endif
       </div>
     @endif
   </div>

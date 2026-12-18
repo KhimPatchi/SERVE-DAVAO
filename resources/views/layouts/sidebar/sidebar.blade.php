@@ -466,6 +466,10 @@
                 <i class="bi bi-person-badge text-lg"></i>
                 <span class="text-sm font-medium collapsed-text">Organize Events</span>
             </a>
+            <a href="{{ Auth::user()->latestPermit || Auth::user()->hasPermitExemption() ? route('organizer.permit.status') : route('organizer.permit.create') }}" class="flex items-center gap-3 px-3 py-3 rounded-xl transition-all duration-300">
+                <i class="bi bi-file-earmark-check text-lg"></i>
+                <span class="text-sm font-medium collapsed-text">LGU Permit</span>
+            </a>
             @endif
 
 

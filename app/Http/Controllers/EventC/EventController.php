@@ -9,6 +9,7 @@ use App\Models\EventUpdate;
 use App\Services\EventService;
 use App\Services\ContentBasedFilteringService;
 use App\Services\NotificationService;
+use App\Services\PermitVerificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -22,7 +23,8 @@ class EventController extends Controller
     public function __construct(
         private EventService $eventService,
         private ContentBasedFilteringService $cbfService,
-        private NotificationService $notificationService
+        private NotificationService $notificationService,
+        private PermitVerificationService $permitService
     ) {}
 
     public function index()
@@ -156,6 +158,18 @@ class EventController extends Controller
                              ->with('error', 'You need to be a verified organizer to create events. Please apply to become an organizer first.');
         }
 
+        $this->permitService->expireStalePermitsForUser(Auth::user());
+
+        if (!Auth::user()->canCreateEvents()) {
+            if (Auth::user()->hasPendingPermit()) {
+                return redirect()->route('organizer.permit.status')
+                                 ->with('info', 'Your Davao City LGU permit is currently under review.');
+            }
+
+            return redirect()->route('organizer.permit.create')
+                             ->with('error', 'You need a verified, valid Davao City LGU permit to create events.');
+        }
+
         return view('events.create');
     }
 
@@ -165,6 +179,18 @@ class EventController extends Controller
         if (!Auth::user()->isVerifiedOrganizer()) {
             return redirect()->route('organizer.verification.create')
                              ->with('error', 'You need to be a verified organizer to create events.');
+        }
+
+        $this->permitService->expireStalePermitsForUser(Auth::user());
+
+        if (!Auth::user()->canCreateEvents()) {
+            if (Auth::user()->hasPendingPermit()) {
+                return redirect()->route('organizer.permit.status')
+                                 ->with('info', 'Your Davao City LGU permit is currently under review.');
+            }
+
+            return redirect()->route('organizer.permit.create')
+                             ->with('error', 'You need a verified, valid Davao City LGU permit to create events.');
         }
 
         try {

@@ -9,6 +9,7 @@ use App\Http\Controllers\Table\EventVolunteerController;
 use App\Http\Controllers\Table\VolunteerController;
 use App\Http\Controllers\EventC\EventController;
 use App\Http\Controllers\Verify\ProfileController;
+use App\Http\Controllers\Verify\OrganizerPermitController;
 use App\Http\Controllers\Verify\OrganizerVerificationController;
 use App\Http\Controllers\FeedbackController;
 use App\Http\Controllers\OnboardingController;
@@ -93,6 +94,11 @@ Route::middleware(['auth', 'verified', 'prevent-back-history'])->group(function 
         Route::get('/verification', [OrganizerVerificationController::class, 'create'])->name('verification.create');
         Route::post('/verification', [OrganizerVerificationController::class, 'store'])->name('verification.store');
         Route::get('/verification/status', [OrganizerVerificationController::class, 'status'])->name('verification.status');
+
+        Route::get('/permit', [OrganizerPermitController::class, 'create'])->name('permit.create');
+        Route::post('/permit', [OrganizerPermitController::class, 'store'])->name('permit.store');
+        Route::get('/permit/status', [OrganizerPermitController::class, 'status'])->name('permit.status');
+        Route::get('/permit/{permit}/document', [OrganizerPermitController::class, 'document'])->name('permit.document');
     });
     
     // ALL EVENT ROUTES - PROTECTED

@@ -19,6 +19,7 @@ function makeOrganizer(array $userAttrs = []): User
         'phone' => '09170000000',
         'address' => 'Davao City',
         'status' => 'approved',
+        'permit_exempt' => true,
         'approved_at' => now(),
     ]);
 

@@ -64,12 +64,23 @@
             <div class="p-10">
                 @if($verification->status === 'approved')
                     <div class="text-center mb-8">
-                        <p class="text-gray-700 text-lg mb-8 leading-relaxed">🎉 Congratulations! Your identity has been successfully verified by our AI system. You now have full access to organizer features and can start creating impactful volunteer events.</p>
+                        @if(Auth::user()->canCreateEvents())
+                            <p class="text-gray-700 text-lg mb-8 leading-relaxed">🎉 Congratulations! Your identity has been successfully verified by our AI system. You now have full access to organizer features and can start creating impactful volunteer events.</p>
+                        @else
+                            <p class="text-gray-700 text-lg mb-8 leading-relaxed">🎉 Congratulations! Your identity has been successfully verified by our AI system. Next, submit your Davao City LGU permit to unlock event creation.</p>
+                        @endif
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-                            <a href="{{ route('events.create') }}" class="flex items-center justify-center gap-3 px-8 py-5 bg-emerald-600 text-white rounded-2xl font-bold shadow-lg hover:shadow-xl hover:scale-105 transition-all">
-                                <i class="bi bi-plus-circle text-xl"></i> 
-                                <span>Create Your First Event</span>
-                            </a>
+                            @if(Auth::user()->canCreateEvents())
+                                <a href="{{ route('events.create') }}" class="flex items-center justify-center gap-3 px-8 py-5 bg-emerald-600 text-white rounded-2xl font-bold shadow-lg hover:shadow-xl hover:scale-105 transition-all">
+                                    <i class="bi bi-plus-circle text-xl"></i> 
+                                    <span>Create Your First Event</span>
+                                </a>
+                            @else
+                                <a href="{{ Auth::user()->hasPendingPermit() ? route('organizer.permit.status') : route('organizer.permit.create') }}" class="flex items-center justify-center gap-3 px-8 py-5 bg-blue-600 text-white rounded-2xl font-bold shadow-lg hover:shadow-xl hover:scale-105 transition-all">
+                                    <i class="bi bi-file-earmark-check text-xl"></i> 
+                                    <span>Submit LGU Permit</span>
+                                </a>
+                            @endif
                             <a href="{{ route('dashboard') }}" class="flex items-center justify-center gap-3 px-8 py-5 bg-white border-2 border-emerald-100 text-emerald-700 rounded-2xl font-bold hover:bg-emerald-50 hover:border-emerald-200 transition-all">
                                 <i class="bi bi-grid text-xl"></i>
                                 <span>Go to Dashboard</span>

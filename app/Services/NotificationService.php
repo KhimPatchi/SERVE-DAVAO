@@ -7,6 +7,7 @@ use App\Models\Conversation;
 use App\Models\Event;
 use App\Models\EventUpdate;
 use App\Models\EventVolunteer;
+use App\Models\OrganizerPermit;
 use App\Models\Poll;
 use App\Models\User;
 use App\Models\UserNotification;
@@ -378,5 +379,73 @@ class NotificationService
                 ['poll_id' => $poll->id]
             );
         }
+    }
+
+    public function notifyOrganizerPermitStatus(OrganizerPermit $permit): void
+    {
+        $statusMap = [
+            OrganizerPermit::STATUS_VERIFIED => [
+                'type'  => 'permit_verified',
+                'title' => 'Permit Verified',
+                'label' => 'verified',
+            ],
+            OrganizerPermit::STATUS_REJECTED => [
+                'type'  => 'permit_rejected',
+                'title' => 'Permit Rejected',
+                'label' => 'rejected',
+            ],
+            OrganizerPermit::STATUS_RESUBMISSION_REQUIRED => [
+                'type'  => 'permit_resubmission_required',
+                'title' => 'Permit Needs Resubmission',
+                'label' => 'needs resubmission',
+            ],
+            OrganizerPermit::STATUS_EXPIRED => [
+                'type'  => 'permit_expired',
+                'title' => 'Permit Expired',
+                'label' => 'expired',
+            ],
+        ];
+
+        if (!isset($statusMap[$permit->status])) {
+            return;
+        }
+
+        $organizer = $permit->user;
+        if (!$organizer) {
+            return;
+        }
+
+        $meta = $statusMap[$permit->status];
+
+        $alreadySent = UserNotification::where('user_id', $organizer->id)
+            ->where('type', $meta['type'])
+            ->whereJsonContains('data->permit_id', $permit->id)
+            ->whereJsonContains('data->status', $permit->status)
+            ->exists();
+
+        if ($alreadySent) {
+            return;
+        }
+
+        $expiryText = $permit->permit_expiration_date
+            ? $permit->permit_expiration_date->format('M d, Y')
+            : 'N/A';
+
+        $reasonText = $permit->status_reason ? " Reason: {$permit->status_reason}" : '';
+
+        $message = "Your Davao City LGU permit ({$permit->permit_number}) status is {$meta['label']} (expires {$expiryText}).{$reasonText}";
+
+        $this->create(
+            $organizer,
+            $meta['type'],
+            $meta['title'],
+            $message,
+            route('organizer.permit.status'),
+            [
+                'permit_id'       => $permit->id,
+                'status'          => $permit->status,
+                'expiration_date' => $permit->permit_expiration_date?->toDateString(),
+            ]
+        );
     }
 }
